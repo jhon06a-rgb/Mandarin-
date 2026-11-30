@@ -1,0 +1,1092 @@
+/* Mandarín Cantón — lógica de la app (sin dependencias). El contenido está en content.js */
+(() => {
+'use strict';
+const C = window.CONTENT;
+const app = document.getElementById('app');
+const KEY = 'mandarinCanton.v1';
+const DAY = 86400000;
+
+/* ================= Utilidades ================= */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = (a, n) => shuffle(a).slice(0, n);
+const todayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / DAY);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const LANGS = { es: 'Español', en: 'English', fr: 'Français' };
+
+/* ================= Estado / progreso ================= */
+const defaults = () => ({
+  settings: { lang: 'es', showPinyin: true, rate: 0.85, slowRate: 0.55, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10 },
+  xp: 0,
+  streak: { count: 0, best: 0, last: null },
+  days: {},          // 'YYYY-MM-DD': { xp, daily }
+  scen: {},          // id: { heard:[], quiz:0, speak:{}, role:0 }
+  cards: {},         // cardId: { iv, ef, due, reps, lapses }
+  newSeen: {},       // 'YYYY-MM-DD': n
+  saved: [],         // frases guardadas (zh)
+  haggle: { best: 0, games: 0 }
+});
+let S = load();
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY));
+    if (raw) { const d = defaults(); return { ...d, ...raw, settings: { ...d.settings, ...raw.settings }, streak: { ...d.streak, ...raw.streak }, haggle: { ...d.haggle, ...raw.haggle } }; }
+  } catch (e) {}
+  return defaults();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} updateTop(); }
+const tr = o => (o && (o[S.settings.lang] || o.es)) || '';
+const scenState = id => (S.scen[id] ||= { heard: [], quiz: 0, speak: {}, role: 0 });
+
+function addXP(n, msg) {
+  if (!n) return;
+  const before = levelInfo().idx;
+  S.xp += n;
+  const d = (S.days[todayStr()] ||= { xp: 0, daily: false });
+  d.xp += n;
+  save();
+  const after = levelInfo().idx;
+  if (after > before) { confetti(); toast(`🎉 ¡Subiste a nivel ${after + 1}: ${C.levels[after].name}!`, 3200); }
+  else if (msg) toast(msg);
+}
+function levelInfo(xp = S.xp) {
+  let idx = 0;
+  C.levels.forEach((l, i) => { if (xp >= l.xp) idx = i; });
+  const cur = C.levels[idx], next = C.levels[idx + 1];
+  const pct = next ? Math.round((xp - cur.xp) / (next.xp - cur.xp) * 100) : 100;
+  return { idx, level: idx + 1, cur, next, pct };
+}
+function streakAlive() {
+  if (!S.streak.last) return 0;
+  const diff = dayDiff(S.streak.last, todayStr());
+  return diff <= 1 ? S.streak.count : 0;
+}
+function completeDaily() {
+  const t = todayStr();
+  const d = (S.days[t] ||= { xp: 0, daily: false });
+  if (d.daily) return false;
+  d.daily = true;
+  if (S.streak.last && dayDiff(S.streak.last, t) === 1) S.streak.count += 1;
+  else if (S.streak.last !== t) S.streak.count = 1;
+  S.streak.last = t;
+  S.streak.best = Math.max(S.streak.best, S.streak.count);
+  save();
+  return true;
+}
+function updateTop() {
+  document.getElementById('top-streak').textContent = `🔥 ${streakAlive()}`;
+  document.getElementById('top-xp').textContent = `⭐ ${S.xp}`;
+}
+
+/* ================= UI helpers ================= */
+let toastT;
+function toast(msg, ms = 2000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
+}
+function confetti() {
+  const box = document.createElement('div'); box.className = 'confetti';
+  const colors = ['#ef4a52', '#f6b93b', '#2fd18b', '#5aa9ff', '#fff'];
+  for (let i = 0; i < 60; i++) {
+    const p = document.createElement('i');
+    p.style.left = Math.random() * 100 + 'vw';
+    p.style.background = colors[i % colors.length];
+    p.style.animationDelay = Math.random() * .5 + 's';
+    p.style.animationDuration = 1.2 + Math.random() * 1.2 + 's';
+    box.appendChild(p);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3000);
+}
+const pyHTML = p => S.settings.showPinyin ? `<div class="py">${esc(p.py)}</div>` : '';
+const starsHTML = n => '★'.repeat(n) + '<span class="muted">' + '★'.repeat(3 - n) + '</span>';
+const bar = (pct, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
+
+/* ================= Voz (TTS) ================= */
+const TTS = {
+  ok: 'speechSynthesis' in window,
+  voices: [],
+  init() {
+    if (!this.ok) return;
+    const load = () => { this.voices = speechSynthesis.getVoices(); };
+    load();
+    speechSynthesis.addEventListener?.('voiceschanged', load);
+  },
+  zhVoices() {
+    return this.voices.filter(v => /^(zh|cmn)/i.test(v.lang) && !/(HK|yue|TW)/i.test(v.lang + v.name))
+      .concat(this.voices.filter(v => /^(zh|cmn)/i.test(v.lang) && /(HK|yue|TW)/i.test(v.lang + v.name)));
+  },
+  voice() {
+    const zh = this.zhVoices();
+    return zh.find(v => v.voiceURI === S.settings.voiceURI) || zh.find(v => /zh[-_]CN/i.test(v.lang)) || zh[0] || null;
+  },
+  speak(text, slow = false) {
+    if (!this.ok) { toast('Tu navegador no tiene voz (síntesis de habla).'); return Promise.resolve(); }
+    return new Promise(res => {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const v = this.voice();
+      if (v) u.voice = v;
+      u.lang = v ? v.lang : 'zh-CN';
+      u.rate = slow ? S.settings.slowRate : S.settings.rate;
+      u.onend = u.onerror = () => res();
+      setTimeout(() => speechSynthesis.speak(u), 40);
+      setTimeout(res, 15000);
+    });
+  }
+};
+TTS.init();
+
+/* ================= Reconocimiento de voz ================= */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let currentRec = null;
+function recognize() {
+  return new Promise((resolve, reject) => {
+    if (!SR) return reject('unsupported');
+    try { speechSynthesis.cancel(); } catch (e) {}
+    const r = new SR();
+    r.lang = 'zh-CN'; r.interimResults = false; r.maxAlternatives = 5; r.continuous = false;
+    let done = false;
+    r.onresult = e => { done = true; resolve([...e.results[0]].map(a => a.transcript)); };
+    r.onerror = e => { done = true; reject(e.error || 'error'); };
+    r.onend = () => { if (!done) reject('no-speech'); currentRec = null; };
+    currentRec = r;
+    r.start();
+  });
+}
+const SR_ERR = {
+  'not-allowed': 'Permiso de micrófono denegado. Actívalo en los ajustes del navegador.',
+  'service-not-allowed': 'El reconocimiento de voz no está permitido en este navegador.',
+  'no-speech': 'No te escuché. Toca el micrófono y habla cerca del teléfono.',
+  'audio-capture': 'No se encontró micrófono.',
+  'network': 'El reconocimiento de voz necesita internet.',
+  'unsupported': 'Tu navegador no tiene reconocimiento de voz. Usa Chrome (Android) o Safari (iPhone).'
+};
+
+/* --- Comparación de pronunciación --- */
+const DIG = '零一二三四五六七八九';
+function num2cn(n) {
+  n = parseInt(n, 10);
+  if (isNaN(n)) return '';
+  if (n === 0) return '零';
+  if (n >= 100000000) return String(n);
+  const part = x => { // 0..9999
+    const units = ['', '十', '百', '千']; let s = '', zero = false;
+    const ds = String(x).padStart(4, '0').split('').map(Number);
+    ds.forEach((d, i) => {
+      const u = units[3 - i];
+      if (d === 0) { zero = s.length > 0; } else { if (zero) s += '零'; zero = false; s += DIG[d] + u; }
+    });
+    return s;
+  };
+  let out = '';
+  const wan = Math.floor(n / 10000), rest = n % 10000;
+  if (wan) out += part(wan) + '万';
+  if (rest) out += (wan && rest < 1000 ? '零' : '') + part(rest);
+  if (out.startsWith('一十')) out = out.slice(1);
+  return out;
+}
+function normZh(s) {
+  return String(s)
+    .replace(/\d+/g, m => num2cn(m))
+    .replace(/[\s\p{P}\p{S}]/gu, '')
+    .toLowerCase();
+}
+const eqChar = (a, b) => a === b || ((a === '两' || a === '二') && (b === '两' || b === '二'));
+function lcsMatch(t, r) {
+  const n = t.length, m = r.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    dp[i][j] = eqChar(t[i - 1], r[j - 1]) ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+  const matched = new Array(n).fill(false);
+  let i = n, j = m;
+  while (i > 0 && j > 0) {
+    if (eqChar(t[i - 1], r[j - 1])) { matched[i - 1] = true; i--; j--; }
+    else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--;
+  }
+  return { len: dp[n][m], matched };
+}
+function scoreSpeech(target, alts) {
+  const t = [...normZh(target)];
+  let best = { score: 0, heard: alts[0] || '', matched: new Array(t.length).fill(false) };
+  for (const a of alts) {
+    const r = [...normZh(a)];
+    if (!r.length) continue;
+    const { len, matched } = lcsMatch(t, r);
+    const score = (2 * len) / (t.length + r.length);
+    if (score > best.score) best = { score, heard: a, matched };
+  }
+  best.stars = best.score >= 0.9 ? 3 : best.score >= 0.7 ? 2 : best.score >= 0.45 ? 1 : 0;
+  best.chars = [...normZh(target)].map((c, i) => `<span class="${best.matched[i] ? 'ok' : 'miss'}">${esc(c)}</span>`).join('');
+  return best;
+}
+const VERDICT = ['Inténtalo de nuevo 💪', 'Se entiende, ¡sigue practicando!', '¡Muy bien!', '¡Excelente pronunciación! 🎯'];
+
+/* Widget de micrófono reutilizable.
+   Botón: data-act="mic" data-zh="..." data-out="idDelResultado" [data-key="scen|idx"] */
+async function runMic(btn) {
+  const target = btn.dataset.zh;
+  const out = document.getElementById(btn.dataset.out);
+  if (currentRec) { try { currentRec.stop(); } catch (e) {} return; }
+  if (!SR) { out.innerHTML = selfEvalHTML(btn); return; }
+  btn.classList.add('listening'); const old = btn.textContent; btn.textContent = '👂';
+  out.innerHTML = '<div class="score-box muted small">Escuchando… di la frase en chino</div>';
+  try {
+    const alts = await recognize();
+    const r = scoreSpeech(target, alts);
+    out.innerHTML = `<div class="score-box">
+      <div class="row between"><span class="stars">${starsHTML(r.stars)}</span><b>${Math.round(r.score * 100)}%</b></div>
+      <div>${VERDICT[r.stars]}</div>
+      <div class="chars">${r.chars}</div>
+      <div class="small muted">Escuché: <span style="font-family:var(--zh)">${esc(r.heard) || '—'}</span></div></div>`;
+    onSpeechScore(btn, r.stars);
+  } catch (err) {
+    out.innerHTML = `<div class="score-box small">${esc(SR_ERR[err] || 'Error: ' + err)}</div>` + (err === 'unsupported' || err === 'service-not-allowed' ? selfEvalHTML(btn) : '');
+  } finally {
+    btn.classList.remove('listening'); btn.textContent = old; currentRec = null;
+  }
+}
+function selfEvalHTML(btn) {
+  return `<div class="score-box small"><div class="muted">Sin reconocimiento de voz: escucha, repite en voz alta y autoevalúate.</div>
+    <div class="row wrap" style="margin-top:8px">
+      <button class="btn sm" data-act="selfEval" data-stars="3" data-key="${esc(btn.dataset.key || '')}">😀 Bien</button>
+      <button class="btn sm" data-act="selfEval" data-stars="2" data-key="${esc(btn.dataset.key || '')}">😐 Regular</button>
+      <button class="btn sm" data-act="selfEval" data-stars="0" data-key="${esc(btn.dataset.key || '')}">😕 Mal</button>
+    </div></div>`;
+}
+function onSpeechScore(btn, stars) {
+  const key = btn.dataset.key;
+  if (key) {
+    const [sid, idx] = key.split('|');
+    const st = scenState(sid);
+    const prev = st.speak[idx] || 0;
+    if (stars > prev) { st.speak[idx] = stars; save(); if (stars >= 2 && prev < 2) addXP(5, '+5 ⭐ pronunciación'); }
+  }
+  if (btn.dataset.hook && hooks[btn.dataset.hook]) hooks[btn.dataset.hook](stars);
+}
+const hooks = {};
+
+/* ================= Tarjetas: repaso espaciado ================= */
+function allDecks() {
+  const decks = C.decks.slice();
+  const savedCards = [];
+  C.scenarios.forEach(s => s.phrases.forEach(p => { if (S.saved.includes(p.zh)) savedCards.push(p); }));
+  decks.push({ id: 'mis-frases', icon: '⭐', title: 'Mis frases guardadas', cards: savedCards, custom: true });
+  return decks;
+}
+const cardId = (deck, c) => deck.id + ':' + c.zh;
+function deckStats(deck) {
+  const now = Date.now(); let nw = 0, due = 0, learned = 0;
+  deck.cards.forEach(c => {
+    const st = S.cards[cardId(deck, c)];
+    if (!st) nw++; else { if (st.due <= now) due++; if (st.iv >= 7) learned++; }
+  });
+  return { nw, due, learned, total: deck.cards.length };
+}
+function newLeftToday() { return Math.max(0, S.settings.newPerDay - (S.newSeen[todayStr()] || 0)); }
+function buildQueue(decks, maxNew = newLeftToday(), maxTotal = 999) {
+  const now = Date.now(), due = [], fresh = [];
+  decks.forEach(d => d.cards.forEach(c => {
+    const id = cardId(d, c), st = S.cards[id];
+    if (!st) fresh.push({ id, c }); else if (st.due <= now) due.push({ id, c, due: st.due });
+  }));
+  due.sort((a, b) => a.due - b.due);
+  return due.concat(fresh.slice(0, maxNew)).slice(0, maxTotal);
+}
+function previewIv(id, g) { const st = S.cards[id] || { iv: 0, ef: 2.5, reps: 0 }; return nextIv(st, g); }
+function nextIv(st, g) {
+  if (g === 0) return 0;
+  if (g === 1) return Math.max(1, Math.round((st.iv || 1) * 1.2));
+  if (g === 2) return st.reps === 0 ? 1 : st.reps === 1 ? 3 : Math.round(st.iv * st.ef);
+  return st.reps === 0 ? 4 : Math.round(st.iv * st.ef * 1.3);
+}
+const ivLabel = d => d === 0 ? '<1 min' : d === 1 ? '1 día' : d < 30 ? d + ' días' : Math.round(d / 30) + ' mes';
+function gradeCard(id, g) {
+  const isNew = !S.cards[id];
+  const st = S.cards[id] || { iv: 0, ef: 2.5, reps: 0, lapses: 0, due: 0 };
+  const iv = nextIv(st, g);
+  st.ef = Math.max(1.3, st.ef + [-0.2, -0.15, 0, 0.15][g]);
+  if (g === 0) { st.reps = 0; st.lapses++; st.iv = 0; st.due = Date.now() + 60000; }
+  else { st.reps++; st.iv = iv; st.due = Date.now() + iv * DAY; }
+  S.cards[id] = st;
+  if (isNew) S.newSeen[todayStr()] = (S.newSeen[todayStr()] || 0) + 1;
+  save();
+  addXP(2);
+}
+
+/* ================= Escenarios ================= */
+const scenById = id => C.scenarios.find(s => s.id === id);
+function scenProgress(s) {
+  const st = S.scen[s.id] || { heard: [], quiz: 0, speak: {}, role: 0 };
+  const n = s.phrases.length;
+  const parts = [
+    Math.min(1, st.heard.length / n),
+    Math.min(1, st.quiz / 100),
+    Math.min(1, Object.values(st.speak).filter(v => v >= 2).length / n)
+  ];
+  if (s.dialogue) parts.push(st.role ? 1 : 0);
+  return Math.round(parts.reduce((a, b) => a + b, 0) / parts.length * 100);
+}
+const isLocked = s => levelInfo().level < s.minLevel;
+
+/* ================= Router ================= */
+let routeState = {};
+function route() {
+  const parts = (location.hash.replace(/^#\/?/, '') || 'inicio').split('/');
+  const [view, a, b] = parts;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if (currentRec) { try { currentRec.abort(); } catch (e) {} currentRec = null; }
+  routeState = {};
+  document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
+    el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio')));
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings };
+  (views[view] || viewHome)();
+  window.scrollTo(0, 0);
+  updateTop();
+}
+const render = html => { app.innerHTML = `<div class="view">${html}</div>`; };
+window.addEventListener('hashchange', route);
+
+/* ================= Vista: Inicio ================= */
+function viewHome() {
+  const L = levelInfo();
+  const streak = streakAlive();
+  const t = todayStr();
+  const doneToday = S.days[t]?.daily;
+  const week = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * DAY), ds = todayStr(d);
+    week.push(`<div><b class="${S.days[ds]?.daily ? 'done' : ''} ${i === 0 ? 'today' : ''}">${S.days[ds]?.daily ? '🔥' : ''}</b>${'DLMXJVS'[d.getDay()]}</div>`);
+  }
+  const dueCards = buildQueue(allDecks(), 0).length;
+  const next = C.scenarios.find(s => !isLocked(s) && scenProgress(s) < 100) || C.scenarios[0];
+  const all = C.scenarios.flatMap(s => s.phrases);
+  const seed = [...t].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const pod = all[seed % all.length];
+  let trip = '';
+  if (S.settings.trip) {
+    const dd = dayDiff(t, S.settings.trip);
+    trip = dd > 0 ? `<span class="tag gold">✈️ Faltan ${dd} días para Cantón</span>` : dd === 0 ? `<span class="tag gold">✈️ ¡Hoy viajas a Cantón! 一路顺风！</span>` : '';
+  }
+  render(`
+    <div class="card card-hero">
+      <div class="row between wrap">
+        <span class="level-badge">Nivel ${L.level} · ${esc(L.cur.hsk)}</span>${trip}
+      </div>
+      <h1 style="margin-top:10px">${esc(L.cur.name)}</h1>
+      ${bar(L.pct)}
+      <p class="small muted" style="margin-top:6px">${S.xp} XP ${L.next ? `· ${L.next.xp - S.xp} XP para “${esc(L.next.name)}”` : '· ¡nivel máximo!'}</p>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <div><div class="streak-big">🔥 ${streak}</div><div class="muted small">días de racha · récord ${S.streak.best}</div></div>
+        <div style="text-align:right">
+          ${doneToday ? '<span class="tag green">✅ Reto de hoy hecho</span>' : '<span class="tag red">Reto pendiente</span>'}
+        </div>
+      </div>
+      <div class="week">${week.join('')}</div>
+      <a class="btn ${doneToday ? '' : 'primary'} block" style="margin-top:14px" href="#/reto">
+        ${doneToday ? '🔁 Practicar otro reto' : '⚡ Empezar el reto diario · ~7 min'}
+      </a>
+    </div>
+
+    <div class="grid2">
+      <a class="card tile" href="#/escenario/${next.id}"><div class="big">${next.icon}</div><h3>Continuar</h3><div class="small muted">${esc(next.title)}</div></a>
+      <a class="card tile" href="#/tarjetas"><div class="big">🃏</div><h3>Tarjetas</h3><div class="small muted">${dueCards} para repasar · ${newLeftToday()} nuevas hoy</div></a>
+      <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Regateo</h3><div class="small muted">Récord: ${S.haggle.best} pts</div></a>
+      <a class="card tile" href="#/escenarios"><div class="big">🗺️</div><h3>Escenarios</h3><div class="small muted">${C.scenarios.length} módulos</div></a>
+    </div>
+
+    <div class="card">
+      <div class="row between"><h3>💬 Frase del día</h3>
+        <div class="row"><button class="icon-btn" data-act="say" data-zh="${esc(pod.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(pod.zh)}">🐢</button></div></div>
+      <div class="zh xl">${esc(pod.zh)}</div>${pyHTML(pod)}<div class="tr">${esc(tr(pod))}</div>
+    </div>
+  `);
+}
+
+/* ================= Vista: lista de escenarios ================= */
+function viewScenarios() {
+  const L = levelInfo();
+  render(`
+    <h1>Escenarios</h1>
+    <p class="muted">Del saludo al cierre del trato. Tu nivel: <b>${L.level}</b>. Los módulos se desbloquean al subir de nivel (puedes abrirlos antes si quieres).</p>
+    <div class="scen-list">
+    ${C.scenarios.map((s, i) => {
+      const p = scenProgress(s), locked = isLocked(s);
+      return `<div class="card scen-card ${locked ? 'locked' : ''}" data-act="openScen" data-id="${s.id}">
+        <div class="row">
+          <div class="ico">${locked ? '🔒' : s.icon}</div>
+          <div class="grow">
+            <div><span class="tag">${i + 1}</span><span class="tag gold">HSK ${s.hsk}</span>${s.dialogue ? '<span class="tag green">Completo</span>' : '<span class="tag">Vista previa</span>'}${locked ? `<span class="tag red">Nivel ${s.minLevel}</span>` : ''}</div>
+            <h3 style="margin-top:6px">${esc(s.title)}</h3>
+            <div class="small muted">${esc(s.desc)}</div>
+          </div>
+          <div class="ring" style="--p:${p}" data-label="${p}%"></div>
+        </div>
+      </div>`;
+    }).join('')}
+    </div>`);
+}
+
+/* ================= Vista: escenario ================= */
+const TABS = [['frases', '📖 Frases'], ['escuchar', '👂 Escuchar'], ['hablar', '🎤 Hablar'], ['rol', '🎭 Rol']];
+function viewScenario(id, tab) {
+  const s = scenById(id);
+  if (!s) return viewScenarios();
+  const p = scenProgress(s);
+  const head = `
+    <button class="back" data-act="go" data-href="#/escenarios">← Escenarios</button>
+    <div class="row" style="margin-bottom:10px"><div class="zh xl" style="font-family:inherit">${s.icon}</div>
+      <div class="grow"><h1 style="margin:0">${esc(s.title)}</h1><div class="small muted">HSK ${s.hsk} · ${s.phrases.length} frases · ${p}% completado</div></div></div>
+    <div class="seg tabs">${TABS.map(([k, l]) => `<button class="${k === tab ? 'active' : ''}" data-act="go" data-href="#/escenario/${s.id}/${k}">${l}</button>`).join('')}</div>`;
+  const body = { frases: tabPhrases, escuchar: tabListen, hablar: tabSpeak, rol: tabRole }[tab] || tabPhrases;
+  render(head + '<div id="tab"></div>');
+  body(s, document.getElementById('tab'));
+}
+
+/* --- Pestaña Frases (escuchar + leer + repetir) --- */
+function tabPhrases(s, el) {
+  const st = scenState(s.id);
+  routeState.hideTr = routeState.hideTr || false;
+  el.innerHTML = `
+    <div class="card flat"><h3>💡 Consejos de Cantón</h3><ul class="tips small">${s.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
+    <div class="row between wrap" style="margin-bottom:12px">
+      <button class="btn sm" data-act="playAll" data-id="${s.id}">▶️ Escuchar todas</button>
+      <label class="row small muted">Modo lectura (ocultar traducción)
+        <span class="switch"><input type="checkbox" id="hideTr"><span></span></span></label>
+    </div>
+    ${s.phrases.map((p, i) => `
+      <div class="card phrase" id="ph-${i}">
+        <div class="row between" style="align-items:flex-start">
+          <div class="grow"><div class="zh">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr trline">${esc(tr(p))}</div></div>
+          <button class="icon-btn ${S.saved.includes(p.zh) ? 'on' : ''}" data-act="saveCard" data-zh="${esc(p.zh)}" title="Guardar en mis tarjetas">⭐</button>
+        </div>
+        ${p.note ? `<div class="note">${esc(p.note)}</div>` : ''}
+        <div class="phrase-actions">
+          <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Escuchar">🔊</button>
+          <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Más lento">🐢</button>
+          <button class="icon-btn mic" data-act="mic" data-zh="${esc(p.zh)}" data-out="res-${i}" data-key="${s.id}|${i}" title="Repetir con el micrófono">🎤</button>
+          <span class="small muted">${st.heard.includes(i) ? '✓ escuchada' : ''} ${st.speak[i] ? '· ' + '★'.repeat(st.speak[i]) : ''}</span>
+        </div>
+        <div class="result" id="res-${i}"></div>
+      </div>`).join('')}`;
+  const cb = el.querySelector('#hideTr');
+  cb.onchange = () => el.querySelectorAll('.trline').forEach(t => t.classList.toggle('blur', cb.checked));
+}
+
+/* --- Pestaña Escuchar (quiz) --- */
+function makeListenQ(phrase, pool) {
+  const type = Math.random() < 0.5 ? 'meaning' : 'hanzi';
+  const others = pick(pool.filter(p => p.zh !== phrase.zh && tr(p) !== tr(phrase)), 3);
+  const opts = shuffle([phrase, ...others]);
+  return { phrase, type, opts, answer: opts.indexOf(phrase) };
+}
+function listenQHTML(q, idx, total) {
+  return `
+    <div class="card">
+      <div class="row between"><span class="small muted">Pregunta ${idx + 1} de ${total}</span>${bar((idx) / total * 100, 'green').replace('class="bar', 'style="width:50%" class="bar')}</div>
+      <h2 style="margin-top:10px">${q.type === 'meaning' ? '¿Qué significa lo que oyes?' : '¿Qué frase oíste?'}</h2>
+      <div class="row" style="justify-content:center;gap:16px;margin:14px 0">
+        <button class="icon-btn mic big" data-act="say" data-zh="${esc(q.phrase.zh)}">🔊</button>
+        <button class="icon-btn big" style="width:56px;height:56px" data-act="say" data-slow="1" data-zh="${esc(q.phrase.zh)}">🐢</button>
+      </div>
+      <div class="options">${q.opts.map((o, i) => `<button class="opt" data-act="listenAns" data-i="${i}">
+        ${q.type === 'meaning' ? esc(tr(o)) : `<div class="zh">${esc(o.zh)}</div>${pyHTML(o)}`}</button>`).join('')}</div>
+      <div id="qfb"></div>
+    </div>`;
+}
+function tabListen(s, el) {
+  const pool = C.scenarios.flatMap(x => x.phrases);
+  const qs = shuffle(s.phrases).slice(0, 8).map(p => makeListenQ(p, s.phrases.length >= 4 ? s.phrases : pool));
+  routeState.quiz = { s, qs, i: 0, correct: 0, answered: false, el };
+  showListenQ();
+}
+function showListenQ() {
+  const q = routeState.quiz;
+  if (q.i >= q.qs.length) {
+    const pct = Math.round(q.correct / q.qs.length * 100);
+    const st = scenState(q.s.id);
+    const improved = pct > st.quiz;
+    if (improved) { st.quiz = pct; save(); }
+    q.el.innerHTML = `<div class="card center"><div class="zh xxl">${pct >= 80 ? '🎉' : pct >= 50 ? '👍' : '💪'}</div>
+      <h2>${q.correct} / ${q.qs.length} correctas (${pct}%)</h2>
+      <p class="muted">${improved ? '¡Nuevo récord en este escenario!' : `Tu mejor resultado: ${st.quiz}%`}</p>
+      <div class="row" style="justify-content:center"><button class="btn primary" data-act="go" data-href="#/escenario/${q.s.id}/escuchar" data-reload="1">🔁 Otra vez</button>
+      <button class="btn" data-act="go" data-href="#/escenario/${q.s.id}/hablar">🎤 A hablar</button></div></div>`;
+    return;
+  }
+  q.answered = false;
+  q.el.innerHTML = listenQHTML(q.qs[q.i], q.i, q.qs.length);
+  if (S.settings.autoplay) TTS.speak(q.qs[q.i].phrase.zh);
+}
+function answerListen(i) {
+  const q = routeState.quiz; if (q.answered) return;
+  q.answered = true;
+  const cur = q.qs[q.i];
+  const btns = q.el.querySelectorAll('.opt');
+  btns[cur.answer].classList.add('correct');
+  const ok = i === cur.answer;
+  if (ok) { q.correct++; addXP(5); } else btns[i].classList.add('wrong');
+  q.el.querySelector('#qfb').innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}">
+    <b>${ok ? '✅ ¡Correcto!' : '❌ Casi…'}</b>
+    <div class="zh" style="font-size:1.2rem;margin-top:4px">${esc(cur.phrase.zh)}</div><div class="py">${esc(cur.phrase.py)}</div><div class="tr">${esc(tr(cur.phrase))}</div>
+    <button class="btn primary block" style="margin-top:10px" data-act="listenNext">Siguiente →</button></div>`;
+}
+
+/* --- Pestaña Hablar --- */
+function tabSpeak(s, el) {
+  routeState.speak = { s, i: 0, el };
+  showSpeak();
+}
+function showSpeak() {
+  const r = routeState.speak, s = r.s, p = s.phrases[r.i], st = scenState(s.id);
+  const done = Object.values(st.speak).filter(v => v >= 2).length;
+  r.el.innerHTML = `
+    <div class="card">
+      <div class="row between small muted"><span>Frase ${r.i + 1} de ${s.phrases.length}</span><span>${done}/${s.phrases.length} con ★★ o más</span></div>
+      ${bar(done / s.phrases.length * 100, 'green')}
+      ${SR ? '' : '<div class="note">Tu navegador no tiene reconocimiento de voz; podrás autoevaluarte. Funciona mejor en Chrome (Android) o Safari (iPhone).</div>'}
+      <div class="center" style="margin:22px 0 10px">
+        <div class="zh xl">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr">${esc(tr(p))}</div>
+        <div class="small muted" style="margin-top:6px">Mejor: ${st.speak[r.i] ? starsHTML(st.speak[r.i]) : '—'}</div>
+      </div>
+      <div class="row" style="justify-content:center;gap:16px">
+        <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}">🔊</button>
+        <button class="icon-btn mic big" data-act="mic" data-zh="${esc(p.zh)}" data-out="spk-res" data-key="${s.id}|${r.i}">🎤</button>
+        <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}">🐢</button>
+      </div>
+      <p class="center small muted" style="margin-top:8px">1) Escucha · 2) Toca 🎤 y repite · 3) Mira qué caracteres salieron bien</p>
+      <div class="result" id="spk-res"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn grow" data-act="speakNav" data-d="-1" ${r.i === 0 ? 'disabled' : ''}>← Anterior</button>
+        <button class="btn primary grow" data-act="speakNav" data-d="1">${r.i === s.phrases.length - 1 ? 'Terminar ✓' : 'Siguiente →'}</button>
+      </div>
+    </div>`;
+}
+
+/* --- Pestaña Rol (diálogo, estilo chat) --- */
+function tabRole(s, el) {
+  if (!s.dialogue) {
+    el.innerHTML = `<div class="card center"><div class="zh xxl">🚧</div><h2>Diálogo próximamente</h2>
+      <p class="muted">Este módulo es una vista previa: ya puedes practicar sus frases en las pestañas Frases, Escuchar y Hablar.</p>
+      <p class="small muted">Para añadir un diálogo, edita <code>js/content.js</code> siguiendo el formato de los primeros escenarios.</p></div>`;
+    return;
+  }
+  routeState.role = { s, step: 0, log: [], points: 0, max: 0, firstTry: true, el, busy: false };
+  el.innerHTML = `
+    <div class="card flat small">
+      <div class="row between wrap"><span>🎭 Eres el comprador. Responde tocando una opción o diciéndola con el micrófono.</span>
+      <div class="seg" style="min-width:250px;margin-top:6px">
+        ${[['full', 'Con ayuda'], ['zh', 'Sin traducción'], ['tr', 'Reto: solo idea']].map(([k, l]) => `<button class="${S.settings.hint === k ? 'active' : ''}" data-act="hint" data-h="${k}">${l}</button>`).join('')}
+      </div></div>
+    </div>
+    <div class="chat" id="chat"></div>
+    <div id="answer"></div>`;
+  advanceRole();
+}
+function bubbleHTML(line, who) {
+  const showTr = who === 'v' ? S.settings.hint === 'full' : true;
+  return `<div class="msg ${who === 'me' ? 'me' : ''}"><div class="avatar">${who === 'me' ? '🧑' : '🧔🏻'}</div>
+    <div class="bubble"><div class="zh">${esc(line.zh)}</div>${pyHTML(line)}
+      <div class="tr ${showTr ? '' : 'blur'}" data-act="unblur">${esc(tr(line))}</div>
+      <div class="bubble-tools"><button data-act="say" data-zh="${esc(line.zh)}">🔊</button><button data-act="say" data-slow="1" data-zh="${esc(line.zh)}">🐢</button></div>
+    </div></div>`;
+}
+async function advanceRole() {
+  const R = routeState.role; if (!R) return;
+  const chat = document.getElementById('chat'), ans = document.getElementById('answer');
+  if (!chat) return;
+  const d = R.s.dialogue;
+  while (R.step < d.length && d[R.step].who === 'v') {
+    const line = d[R.step];
+    chat.insertAdjacentHTML('beforeend', `<div class="msg" id="typing"><div class="avatar">🧔🏻</div><div class="bubble typing"><i></i><i></i><i></i></div></div>`);
+    ans.innerHTML = '';
+    scrollBottom();
+    await sleep(700);
+    if (routeState.role !== R) return;
+    document.getElementById('typing')?.remove();
+    chat.insertAdjacentHTML('beforeend', bubbleHTML(line, 'v'));
+    scrollBottom();
+    R.step++;
+    if (S.settings.autoplay) await TTS.speak(line.zh);
+    if (routeState.role !== R) return;
+  }
+  if (R.step >= d.length) return finishRole();
+  R.firstTry = true;
+  showRoleOptions();
+}
+function showRoleOptions() {
+  const R = routeState.role, turn = R.s.dialogue[R.step];
+  const opts = R.opts = shuffle(turn.options);
+  const h = S.settings.hint;
+  document.getElementById('answer').innerHTML = `<div class="answer-panel">
+    <div class="row between"><b>Tu respuesta</b>
+      <div class="row"><span class="small muted">o dila:</span><button class="icon-btn mic" data-act="roleMic">🎤</button></div></div>
+    <div class="options">${opts.map((o, i) => `<button class="opt" data-act="roleAns" data-i="${i}">
+      ${h === 'tr' ? `<div>${esc(tr(o))}</div><div class="small muted">Dilo en chino 🎤 o toca para elegir</div>`
+        : `<div class="zh">${esc(o.zh)}</div>${pyHTML(o)}${h === 'full' ? `<div class="tr small">${esc(tr(o))}</div>` : ''}`}
+    </button>`).join('')}</div>
+    <div id="rolefb"></div></div>`;
+  scrollBottom();
+}
+function scrollBottom() { setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 30); }
+async function chooseRole(i, heard) {
+  const R = routeState.role; if (!R || R.busy) return;
+  const o = R.opts[i];
+  const fbEl = document.getElementById('rolefb');
+  const btn = document.querySelectorAll('#answer .opt')[i];
+  if (o.q === 'bad') {
+    btn?.classList.add('wrong');
+    R.firstTry = false;
+    fbEl.innerHTML = `<div class="feedback bad"><b>❌ Mejor no.</b> ${esc(o.fb)}${heard ? `<div class="small muted">Escuché: ${esc(heard)}</div>` : ''}<div class="small muted">Prueba otra opción.</div></div>`;
+    return;
+  }
+  R.busy = true;
+  btn?.classList.add(o.q === 'best' ? 'correct' : 'ok');
+  R.max += 3;
+  R.points += o.q === 'best' ? (R.firstTry ? 3 : 2) : 1;
+  fbEl.innerHTML = `<div class="feedback ${o.q === 'best' ? 'good' : 'mid'}"><b>${o.q === 'best' ? '✅ ¡Muy bien!' : '🟠 Aceptable.'}</b> ${esc(o.fb)}</div>`;
+  await sleep(o.q === 'best' ? 900 : 1800);
+  if (routeState.role !== R) return;
+  document.getElementById('chat').insertAdjacentHTML('beforeend', bubbleHTML(o, 'me'));
+  document.getElementById('answer').innerHTML = '';
+  if (S.settings.autoplay && !heard) await TTS.speak(o.zh);
+  R.step++; R.busy = false;
+  advanceRole();
+}
+async function roleMic(btn) {
+  const R = routeState.role; if (!R) return;
+  const fbEl = document.getElementById('rolefb');
+  if (!SR) { fbEl.innerHTML = `<div class="feedback">${esc(SR_ERR.unsupported)} Toca una opción.</div>`; return; }
+  if (currentRec) { try { currentRec.stop(); } catch (e) {} return; }
+  btn.classList.add('listening');
+  fbEl.innerHTML = '<div class="feedback small muted">Escuchando… di tu respuesta en chino</div>';
+  try {
+    const alts = await recognize();
+    let best = { i: -1, score: 0, heard: alts[0] };
+    R.opts.forEach((o, i) => { const r = scoreSpeech(o.zh, alts); if (r.score > best.score) best = { i, score: r.score, heard: r.heard, stars: r.stars }; });
+    if (best.i >= 0 && best.score >= 0.5) {
+      if (R.opts[best.i].q !== 'bad') toast(`🎤 ${'★'.repeat(best.stars) || '☆'} pronunciación ${Math.round(best.score * 100)}%`);
+      chooseRole(best.i, best.heard);
+    } else fbEl.innerHTML = `<div class="feedback mid">No reconocí ninguna opción. Escuché: <span style="font-family:var(--zh)">${esc(best.heard || '—')}</span>. Inténtalo otra vez o toca una opción.</div>`;
+  } catch (err) {
+    fbEl.innerHTML = `<div class="feedback">${esc(SR_ERR[err] || 'Error: ' + err)}</div>`;
+  } finally { btn.classList.remove('listening'); currentRec = null; }
+}
+function finishRole() {
+  const R = routeState.role;
+  const pct = Math.round(R.points / R.max * 100);
+  const st = scenState(R.s.id);
+  const first = !st.role;
+  st.role = Math.max(st.role, pct); save();
+  addXP(first ? 20 : 8);
+  if (pct >= 80) confetti();
+  document.getElementById('answer').innerHTML = `<div class="card center" style="margin-top:14px">
+    <div class="zh xxl">${pct >= 80 ? '🏆' : pct >= 50 ? '👏' : '💪'}</div>
+    <h2>¡Conversación completada! ${pct}%</h2>
+    <p class="muted">${pct >= 80 ? 'Negociaste como un profesional.' : 'Bien hecho. Repite para mejorar tus respuestas.'} (+${first ? 20 : 8} XP)</p>
+    <div class="row" style="justify-content:center;flex-wrap:wrap">
+      <button class="btn primary" data-act="go" data-href="#/escenario/${R.s.id}/rol" data-reload="1">🔁 Repetir</button>
+      <button class="btn" data-act="hint" data-h="tr" data-restart="1">🔥 Modo reto</button>
+      <button class="btn" data-act="go" data-href="#/escenarios">🗺️ Escenarios</button>
+    </div></div>`;
+  scrollBottom();
+}
+
+/* ================= Vista: Tarjetas ================= */
+function viewCards(deckId) {
+  if (deckId) return startCards(deckId);
+  const decks = allDecks();
+  const totalDue = buildQueue(decks, 0).length;
+  render(`
+    <h1>Tarjetas de vocabulario</h1>
+    <p class="muted">Repaso espaciado: lo que te cuesta vuelve pronto, lo que dominas aparece cada vez menos. ${newLeftToday()} tarjetas nuevas disponibles hoy.</p>
+    <button class="btn primary block" data-act="go" data-href="#/tarjetas/todo" style="margin-bottom:14px">🧠 Repasar todo (${totalDue} pendientes + nuevas)</button>
+    <div class="row" style="margin-bottom:14px">
+      <label class="row small muted grow">Modo inverso (ver traducción → recordar chino)
+        <span class="switch"><input type="checkbox" id="rev" ${routeState.rev ? 'checked' : ''}><span></span></span></label>
+    </div>
+    <div class="grid2">
+      ${decks.map(d => {
+        const st = deckStats(d);
+        return `<div class="card tile" data-act="go" data-href="#/tarjetas/${d.id}">
+          <div class="big">${d.icon}</div><h3>${esc(d.title)}</h3>
+          <div class="small muted">${st.total} tarjetas · ${st.due} pendientes · ${st.nw} nuevas</div>
+          <div style="margin-top:8px">${bar(st.total ? st.learned / st.total * 100 : 0, 'green')}</div>
+          ${d.custom && !st.total ? '<div class="small muted" style="margin-top:6px">Toca ⭐ en cualquier frase para añadirla aquí.</div>' : ''}
+        </div>`;
+      }).join('')}
+    </div>`);
+  const rev = document.getElementById('rev');
+  rev.checked = !!localGet('rev'); rev.onchange = () => localSet('rev', rev.checked);
+}
+const localGet = k => { try { return JSON.parse(sessionStorage.getItem('mc.' + k)); } catch (e) { return null; } };
+const localSet = (k, v) => { try { sessionStorage.setItem('mc.' + k, JSON.stringify(v)); } catch (e) {} };
+
+function startCards(deckId) {
+  const decks = deckId === 'todo' ? allDecks() : allDecks().filter(d => d.id === deckId);
+  if (!decks.length) return viewCards();
+  const queue = buildQueue(decks);
+  routeState.cards = { queue, done: 0, title: deckId === 'todo' ? 'Repaso general' : decks[0].title, rev: !!localGet('rev'), embedded: false };
+  render(`<button class="back" data-act="go" data-href="#/tarjetas">← Tarjetas</button><h2 id="cards-title"></h2><div id="cardbox"></div>`);
+  document.getElementById('cards-title').textContent = routeState.cards.title;
+  showCard();
+}
+function cardHTML(item, rev) {
+  const c = item.c;
+  const front = rev ? `<div class="zh" style="font-family:inherit;font-size:1.6rem">${esc(tr(c))}</div><div class="small muted" style="margin-top:10px">¿Cómo se dice en chino?</div>`
+    : `<div class="zh xxl">${esc(c.zh)}</div>${S.settings.showPinyin && localGet('pyFront') ? `<div class="py">${esc(c.py)}</div>` : ''}<div class="small muted" style="margin-top:10px">Toca para ver la respuesta</div>`;
+  const back = `<div class="zh xxl">${esc(c.zh)}</div><div class="py" style="font-size:1.2rem">${esc(c.py)}</div><div class="tr" style="font-size:1.15rem">${esc(tr(c))}</div>`;
+  return `<div class="flash" id="flash"><div class="flash-inner" data-act="flip">
+      <div class="flash-face">${front}</div><div class="flash-face flash-back">${back}</div></div></div>
+    <div class="row" style="justify-content:center;margin-bottom:12px">
+      <button class="icon-btn" data-act="say" data-zh="${esc(c.zh)}">🔊</button>
+      <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(c.zh)}">🐢</button>
+      <button class="icon-btn mic" data-act="mic" data-zh="${esc(c.zh)}" data-out="card-res">🎤</button>
+    </div>
+    <div class="result" id="card-res"></div>
+    <div id="gradebox"><button class="btn primary block" data-act="flip">Mostrar respuesta</button></div>`;
+}
+function showCard(container = document.getElementById('cardbox')) {
+  const R = routeState.cards;
+  if (!R.queue.length) {
+    if (R.onDone) return R.onDone();
+    container.innerHTML = `<div class="card center"><div class="zh xxl">✅</div><h2>¡Repaso terminado!</h2>
+      <p class="muted">${R.done} tarjetas repasadas. Vuelve mañana para el siguiente repaso.</p>
+      <a class="btn primary" href="#/tarjetas">Volver a los mazos</a></div>`;
+    return;
+  }
+  const item = R.queue[0];
+  container.innerHTML = `<div class="small muted" style="margin-bottom:6px">${R.queue.length} en la cola · ${R.done} hechas</div>` + cardHTML(item, R.rev);
+  R.container = container;
+  if (!R.rev && S.settings.autoplay) TTS.speak(item.c.zh);
+}
+function flipCard() {
+  const R = routeState.cards; if (!R) return;
+  const f = document.getElementById('flash'); if (!f) return;
+  if (f.classList.contains('flipped')) { f.classList.remove('flipped'); return; }
+  f.classList.add('flipped');
+  const item = R.queue[0];
+  if (R.rev && S.settings.autoplay) TTS.speak(item.c.zh);
+  document.getElementById('gradebox').innerHTML = `<div class="grades">
+    ${[['Otra vez', 'g-again'], ['Difícil', 'g-hard'], ['Bien', 'g-good'], ['Fácil', 'g-easy']].map(([l, c], g) =>
+      `<button class="btn ${c}" data-act="grade" data-g="${g}">${l}<small>${ivLabel(previewIv(item.id, g))}</small></button>`).join('')}</div>`;
+}
+function grade(g) {
+  const R = routeState.cards; const item = R.queue.shift();
+  gradeCard(item.id, g);
+  if (g === 0) R.queue.splice(Math.min(R.queue.length, 3), 0, item);
+  else R.done++;
+  showCard(R.container);
+}
+
+/* ================= Vista: Regateo ================= */
+const MOODS = ['😠', '😒', '😐', '🙂', '😄'];
+function viewHaggle() {
+  render(`
+    <h1>🏷️ Mini juego de regateo</h1>
+    <div class="card card-hero">
+      <div class="vendor"><div class="face">🧔🏻</div><div>
+        <h3 style="margin:0">El老板 te espera</h3>
+        <p class="small muted" style="margin:4px 0 0">5 rondas. El vendedor dice algo en chino y tú eliges la mejor respuesta. Ganas hasta 3 puntos por ronda: buen precio + buena relación.</p></div></div>
+      <div class="row" style="margin-top:14px"><span class="tag gold">Récord: ${S.haggle.best}/15</span><span class="tag">Partidas: ${S.haggle.games}</span></div>
+      <button class="btn gold block" style="margin-top:14px" data-act="haggleStart">¡Empezar a regatear!</button>
+    </div>
+    <div id="haggle"></div>`);
+}
+function startHaggle(n = 5, container, onDone) {
+  routeState.hg = { rounds: pick(C.haggle, n), i: 0, pts: 0, mood: 2, el: container || document.getElementById('haggle'), onDone, answered: false };
+  if (!container) app.querySelector('.card-hero')?.remove();
+  showHaggle();
+}
+function showHaggle() {
+  const H = routeState.hg;
+  if (H.i >= H.rounds.length) {
+    if (H.onDone) return H.onDone(H.pts);
+    const max = H.rounds.length * 3, pct = H.pts / max;
+    const title = pct >= .85 ? '🐉 Maestro de Cantón' : pct >= .6 ? '🦊 Regateador astuto' : pct >= .35 ? '🐣 Comprador aprendiz' : '🐑 Turista generoso';
+    S.haggle.games++; const rec = H.pts > S.haggle.best; if (rec) S.haggle.best = H.pts; save();
+    addXP(H.pts * 2);
+    if (pct >= .85) confetti();
+    H.el.innerHTML = `<div class="card center"><div class="zh xxl">${MOODS[H.mood]}</div><h2>${title}</h2>
+      <p>${H.pts} / ${max} puntos ${rec ? '· <b class="price-tag">¡Nuevo récord!</b>' : ''}</p><p class="small muted">+${H.pts * 2} XP</p>
+      <button class="btn gold" data-act="haggleStart">🔁 Jugar otra vez</button></div>`;
+    return;
+  }
+  const r = H.rounds[H.i];
+  H.answered = false;
+  H.opts = shuffle(r.options);
+  H.el.innerHTML = `<div class="card">
+    <div class="row between small muted"><span>Ronda ${H.i + 1}/${H.rounds.length}</span><span>Puntos: <b class="price-tag">${H.pts}</b></span></div>
+    <p class="small muted" style="margin-top:8px">📍 ${esc(r.ctx)}</p>
+    <div class="vendor"><div class="face">${MOODS[H.mood]}</div>
+      <div class="bubble grow"><div class="zh">${esc(r.zh)}</div>${pyHTML(r)}<div class="tr small ${S.settings.hint === 'full' ? '' : 'blur'}" data-act="unblur">${esc(tr(r))}</div>
+      <div class="bubble-tools"><button data-act="say" data-zh="${esc(r.zh)}">🔊</button><button data-act="say" data-slow="1" data-zh="${esc(r.zh)}">🐢</button></div></div></div>
+    <h3 style="margin-top:14px">¿Qué respondes?</h3>
+    <div class="options">${H.opts.map((o, i) => `<div class="opt-row"><button class="opt" data-act="haggleAns" data-i="${i}">
+      <div class="zh">${esc(o.zh)}</div>${pyHTML(o)}<div class="tr small ${S.settings.hint === 'full' ? '' : 'hidden'}">${esc(tr(o))}</div></button>
+      <button class="icon-btn" data-act="say" data-zh="${esc(o.zh)}">🔊</button></div>`).join('')}</div>
+    <div id="hfb"></div></div>`;
+  if (S.settings.autoplay) TTS.speak(r.zh);
+}
+function answerHaggle(i) {
+  const H = routeState.hg; if (H.answered) return;
+  H.answered = true;
+  const o = H.opts[i];
+  H.pts += o.pts;
+  H.mood = Math.max(0, Math.min(4, H.mood + (o.pts === 3 ? 1 : o.pts === 0 ? -1 : 0)));
+  const btns = H.el.querySelectorAll('.opt');
+  H.opts.forEach((x, j) => { btns[j].classList.add(x.pts === 3 ? 'correct' : j === i ? (o.pts === 0 ? 'wrong' : 'ok') : 'x'); btns[j].querySelector('.tr')?.classList.remove('hidden'); });
+  H.el.querySelector('#hfb').innerHTML = `<div class="feedback ${o.pts === 3 ? 'good' : o.pts === 0 ? 'bad' : 'mid'}">
+    <b>${o.pts === 3 ? '✅ ¡Excelente!' : o.pts === 0 ? '❌ Mala jugada' : '🟠 Puede ser mejor'} (+${o.pts})</b><div>${esc(o.fb)}</div>
+    <button class="btn primary block" style="margin-top:10px" data-act="haggleNext">Siguiente →</button></div>`;
+  if (S.settings.autoplay) TTS.speak(o.zh);
+}
+
+/* ================= Vista: Reto diario ================= */
+function viewDaily() {
+  const unlocked = C.scenarios.filter(s => !isLocked(s));
+  const pool = unlocked.flatMap(s => s.phrases.map((p, i) => ({ p, s, i })));
+  const cards = buildQueue(allDecks(), Math.max(4, newLeftToday()), 4);
+  const listen = pick(pool, 3);
+  const speak = pick(pool, 2);
+  const steps = [
+    { type: 'intro' },
+    { type: 'cards', items: cards },
+    ...listen.map(x => ({ type: 'listen', x })),
+    ...speak.map(x => ({ type: 'speak', x })),
+    { type: 'haggle' },
+    { type: 'done' }
+  ];
+  routeState.daily = { steps, i: 0, score: 0, pool: pool.map(x => x.p) };
+  render(`<button class="back" data-act="go" data-href="#/inicio">← Inicio</button>
+    <div class="row between"><h1 style="margin:0">⚡ Reto diario</h1><span class="small muted" id="dstep"></span></div>
+    <div id="dbar" style="margin:10px 0 14px"></div><div id="dbox"></div>`);
+  showDaily();
+}
+function showDaily() {
+  const D = routeState.daily, st = D.steps[D.i], box = document.getElementById('dbox');
+  document.getElementById('dbar').innerHTML = bar(D.i / (D.steps.length - 1) * 100);
+  document.getElementById('dstep').textContent = st.type === 'intro' || st.type === 'done' ? '' : `Paso ${D.i}/${D.steps.length - 2}`;
+  const nextBtn = (label = 'Continuar →') => `<button class="btn primary block" style="margin-top:12px" data-act="dailyNext">${label}</button>`;
+  if (st.type === 'intro') {
+    box.innerHTML = `<div class="card center"><div class="zh xxl">🎯</div><h2>5–10 minutos para mantener la racha</h2>
+      <p class="muted">🃏 4 tarjetas · 👂 3 de escucha · 🎤 2 de pronunciación · 🏷️ 2 rondas de regateo</p>
+      <p class="small muted">Racha actual: 🔥 ${streakAlive()} ${S.days[todayStr()]?.daily ? '· (hoy ya lo completaste: este es extra)' : ''}</p>
+      ${nextBtn('¡Vamos!')}</div>`;
+  } else if (st.type === 'cards') {
+    if (!st.items.length) { D.i++; return showDaily(); }
+    box.innerHTML = '<h3>🃏 Tarjetas</h3><div id="dcards"></div>';
+    routeState.cards = { queue: st.items.slice(), done: 0, rev: false, onDone: () => { D.i++; showDaily(); } };
+    showCard(document.getElementById('dcards'));
+  } else if (st.type === 'listen') {
+    const q = makeListenQ(st.x.p, D.pool);
+    routeState.quiz = { s: st.x.s, qs: [q], i: 0, correct: 0, answered: false, el: box, daily: true };
+    box.innerHTML = '<h3>👂 Escucha</h3>' + listenQHTML(q, 0, 1).replace(/<div class="row between"><span class="small muted">Pregunta.*?<\/div><\/div>/s, '');
+    routeState.quiz.el = box;
+    if (S.settings.autoplay) TTS.speak(q.phrase.zh);
+  } else if (st.type === 'speak') {
+    const p = st.x.p;
+    box.innerHTML = `<h3>🎤 Pronunciación</h3><div class="card center">
+      <div class="zh xl">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr">${esc(tr(p))}</div>
+      <div class="row" style="justify-content:center;gap:16px;margin-top:14px">
+        <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}">🔊</button>
+        <button class="icon-btn mic big" data-act="mic" data-zh="${esc(p.zh)}" data-out="dres" data-key="${st.x.s.id}|${st.x.i}">🎤</button>
+        <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}">🐢</button></div>
+      <div class="result" id="dres" style="text-align:left"></div>
+      ${nextBtn()}</div>`;
+    if (S.settings.autoplay) TTS.speak(p.zh);
+  } else if (st.type === 'haggle') {
+    box.innerHTML = '<h3>🏷️ Regateo rápido</h3><div id="dh"></div>';
+    startHaggle(2, document.getElementById('dh'), pts => { D.score += pts; addXP(pts * 2); D.i++; showDaily(); });
+  } else if (st.type === 'done') {
+    const first = completeDaily();
+    if (first) { addXP(30); confetti(); }
+    box.innerHTML = `<div class="card center"><div class="zh xxl">🔥</div>
+      <h2>${first ? '¡Reto completado!' : '¡Práctica extra completada!'}</h2>
+      <p>Racha: <b>${streakAlive()} ${streakAlive() === 1 ? 'día' : 'días'}</b> · Récord: ${S.streak.best}</p>
+      <p class="muted">${first ? '+30 XP de bonificación. ¡Vuelve mañana para no romper la racha!' : 'La racha ya contaba hoy. ¡Sigue así!'}</p>
+      <div class="zh" style="font-size:1.3rem">加油！<span class="py" style="font-size:1rem"> Jiāyóu! — ¡Ánimo!</span></div>
+      <a class="btn primary" style="margin-top:12px" href="#/inicio">Volver al inicio</a></div>`;
+  }
+}
+
+/* ================= Vista: Ajustes ================= */
+function viewSettings() {
+  const s = S.settings;
+  const zhv = TTS.zhVoices();
+  render(`
+    <h1>Ajustes</h1>
+    <div class="card">
+      <h3>Idioma de las traducciones</h3>
+      <div class="seg">${Object.entries(LANGS).map(([k, l]) => `<button class="${s.lang === k ? 'active' : ''}" data-act="setLang" data-l="${k}">${l}</button>`).join('')}</div>
+      <p class="small muted" style="margin-top:8px">La interfaz siempre está en español; esto cambia la traducción de las frases.</p>
+    </div>
+    <div class="card">
+      <div class="set-row"><div><b>Mostrar pinyin</b><div class="small muted">Desactívalo para entrenar la lectura de caracteres.</div></div>
+        <label class="switch"><input type="checkbox" data-set="showPinyin" ${s.showPinyin ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><b>Reproducir audio automáticamente</b></div>
+        <label class="switch"><input type="checkbox" data-set="autoplay" ${s.autoplay ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><b>Pinyin en el frente de las tarjetas</b></div>
+        <label class="switch"><input type="checkbox" id="pyFront" ${localGet('pyFront') ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><b>Tarjetas nuevas por día</b></div>
+        <select data-set="newPerDay" data-num="1">${[5, 10, 15, 20, 30].map(n => `<option ${s.newPerDay === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="set-row"><div><b>Fecha de viaje a Cantón</b><div class="small muted">Para la cuenta atrás.</div></div>
+        <input type="date" data-set="trip" value="${esc(s.trip)}"></div>
+    </div>
+    <div class="card">
+      <h3>🔊 Voz</h3>
+      ${TTS.ok ? '' : '<p class="note">Este navegador no tiene síntesis de voz.</p>'}
+      ${TTS.ok && !zhv.length ? '<p class="note">No se encontró una voz china en este dispositivo. En Android: Ajustes → Texto a voz → instala “Chino (China)” en Google TTS. En iPhone: Ajustes → Accesibilidad → Contenido leído → Voces → Chino.</p>' : ''}
+      <div class="set-row"><b>Voz</b>
+        <select data-set="voiceURI" style="max-width:60%"><option value="">Automática (zh-CN)</option>
+          ${zhv.map(v => `<option value="${esc(v.voiceURI)}" ${s.voiceURI === v.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></div>
+      <div class="set-row"><div><b>Velocidad normal</b> <span class="muted small" id="rv">${s.rate}</span></div>
+        <input type="range" min="0.5" max="1.2" step="0.05" value="${s.rate}" data-set="rate" data-num="1"></div>
+      <div class="set-row"><div><b>Velocidad lenta 🐢</b> <span class="muted small" id="srv">${s.slowRate}</span></div>
+        <input type="range" min="0.3" max="0.8" step="0.05" value="${s.slowRate}" data-set="slowRate" data-num="1"></div>
+      <div class="row wrap" style="margin-top:10px">
+        <button class="btn sm" data-act="say" data-zh="老板，这个多少钱？">▶️ Probar voz</button>
+        <button class="btn sm" data-act="say" data-slow="1" data-zh="老板，这个多少钱？">🐢 Probar lenta</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>🎤 Micrófono</h3>
+      <p class="small muted">${SR ? 'Reconocimiento de voz disponible (zh-CN). La primera vez el navegador pedirá permiso.' : 'Este navegador no tiene reconocimiento de voz. Usa Chrome en Android o Safari en iPhone/iPad.'}</p>
+      <div class="row"><button class="icon-btn mic" data-act="mic" data-zh="你好" data-out="mictest">🎤</button><span class="small">Di <b style="font-family:var(--zh)">你好</b> (nǐ hǎo) para probar</span></div>
+      <div class="result" id="mictest"></div>
+    </div>
+    <div class="card">
+      <h3>💾 Progreso</h3>
+      <p class="small muted">Tu progreso se guarda en este navegador. Haz una copia si cambias de teléfono.</p>
+      <div class="row wrap">
+        <button class="btn sm" data-act="export">⬇️ Exportar copia</button>
+        <label class="btn sm">⬆️ Importar copia<input type="file" accept="application/json" id="importFile" hidden></label>
+        <button class="btn sm" data-act="reset" style="border-color:#5b2a30">🗑️ Borrar progreso</button>
+      </div>
+    </div>
+    <p class="center small muted">Hecho para comerciar en 广州 · 祝你生意兴隆！<br><span style="font-family:var(--zh)">Zhù nǐ shēngyì xīnglóng</span> — ¡Que tu negocio prospere!</p>
+  `);
+  app.querySelectorAll('[data-set]').forEach(inp => {
+    inp.addEventListener(inp.type === 'range' ? 'input' : 'change', () => {
+      const k = inp.dataset.set;
+      let v = inp.type === 'checkbox' ? inp.checked : inp.value;
+      if (inp.dataset.num) v = parseFloat(v);
+      S.settings[k] = v; save();
+      if (k === 'rate') document.getElementById('rv').textContent = v;
+      if (k === 'slowRate') document.getElementById('srv').textContent = v;
+    });
+  });
+  document.getElementById('pyFront').onchange = e => localSet('pyFront', e.target.checked);
+  document.getElementById('importFile').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { try { const d = JSON.parse(r.result); if (!d.settings) throw 0; localStorage.setItem(KEY, JSON.stringify(d)); S = load(); toast('✅ Progreso importado'); route(); } catch (err) { toast('Archivo no válido'); } };
+    r.readAsText(f);
+  };
+  if (TTS.ok && !zhv.length) setTimeout(() => { if (TTS.zhVoices().length && location.hash.includes('ajustes')) viewSettings(); }, 1200);
+}
+
+/* ================= Acciones (delegación de eventos) ================= */
+const actions = {
+  go: d => { if (location.hash === d.href) route(); else location.hash = d.href; },
+  say: (d, el) => {
+    TTS.speak(d.zh, !!d.slow);
+    if (d.heard) {
+      const [sid, i] = d.heard.split('|'); const st = scenState(sid);
+      if (!st.heard.includes(+i)) { st.heard.push(+i); save(); addXP(1); }
+    }
+  },
+  mic: (d, el) => runMic(el),
+  selfEval: (d, el) => {
+    const stars = +d.stars;
+    if (d.key) { const fake = { dataset: { key: d.key } }; onSpeechScore(fake, stars); }
+    el.closest('.score-box').innerHTML = `<div>${starsHTML(stars)} ${VERDICT[stars]}</div>`;
+  },
+  unblur: (d, el) => el.classList.remove('blur'),
+  openScen: d => {
+    const s = scenById(d.id);
+    if (isLocked(s) && !confirm(`Este módulo se desbloquea en el nivel ${s.minLevel}. ¿Quieres abrirlo de todos modos?`)) return;
+    location.hash = `#/escenario/${s.id}/frases`;
+  },
+  playAll: async (d, el) => {
+    const s = scenById(d.id);
+    if (routeState.playing) { routeState.playing = false; speechSynthesis.cancel(); el.textContent = '▶️ Escuchar todas'; return; }
+    routeState.playing = true; el.textContent = '⏹️ Detener';
+    const token = routeState;
+    for (let i = 0; i < s.phrases.length; i++) {
+      if (!token.playing || routeState !== token) break;
+      const card = document.getElementById('ph-' + i);
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card?.classList.add('card-hero');
+      await TTS.speak(s.phrases[i].zh);
+      const st = scenState(s.id); if (!st.heard.includes(i)) { st.heard.push(i); save(); }
+      await sleep(900);
+      card?.classList.remove('card-hero');
+    }
+    token.playing = false; el.textContent = '▶️ Escuchar todas';
+  },
+  saveCard: (d, el) => {
+    const i = S.saved.indexOf(d.zh);
+    if (i >= 0) { S.saved.splice(i, 1); el.classList.remove('on'); toast('Quitada de “Mis frases”'); }
+    else { S.saved.push(d.zh); el.classList.add('on'); toast('⭐ Guardada en tarjetas “Mis frases”'); }
+    save();
+  },
+  listenAns: d => answerListen(+d.i),
+  listenNext: () => {
+    const q = routeState.quiz;
+    if (q.daily) { routeState.daily.i++; return showDaily(); }
+    q.i++; showListenQ();
+  },
+  speakNav: d => {
+    const r = routeState.speak, n = r.s.phrases.length;
+    r.i += +d.d;
+    if (r.i >= n) { r.i = 0; toast('¡Ronda completa! Vuelves a empezar para mejorar tus estrellas.'); }
+    if (r.i < 0) r.i = 0;
+    showSpeak();
+  },
+  hint: d => {
+    S.settings.hint = d.h; save();
+    const R = routeState.role;
+    if (R && (d.restart || R.step === 0 || R.step >= R.s.dialogue.length)) return tabRole(R.s, R.el);
+    document.querySelectorAll('[data-act="hint"]').forEach(b => b.classList.toggle('active', b.dataset.h === d.h));
+    if (R && !R.busy && R.s.dialogue[R.step]?.who === 'me') showRoleOptions();
+  },
+  roleAns: d => chooseRole(+d.i),
+  roleMic: (d, el) => roleMic(el),
+  flip: () => flipCard(),
+  grade: d => grade(+d.g),
+  haggleStart: () => startHaggle(),
+  haggleAns: d => answerHaggle(+d.i),
+  haggleNext: () => { routeState.hg.i++; showHaggle(); },
+  dailyNext: () => { routeState.daily.i++; showDaily(); },
+  setLang: d => { S.settings.lang = d.l; save(); viewSettings(); toast(`Traducciones en ${LANGS[d.l]}`); },
+  export: () => {
+    const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mandarin-canton-${todayStr()}.json`; a.click();
+  },
+  reset: () => { if (confirm('¿Seguro que quieres borrar TODO tu progreso? No se puede deshacer.')) { S = defaults(); save(); toast('Progreso borrado'); location.hash = '#/inicio'; route(); } }
+};
+app.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || !app.contains(el)) return;
+  const fn = actions[el.dataset.act];
+  if (fn) { e.preventDefault(); if (el.dataset.act === 'go' && el.dataset.reload) { route(); return; } fn(el.dataset, el); }
+});
+
+/* Atajos de teclado en tarjetas (tablet con teclado) */
+document.addEventListener('keydown', e => {
+  if (!routeState.cards || !document.getElementById('flash')) return;
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flipCard(); }
+  if (['1', '2', '3', '4'].includes(e.key) && document.getElementById('flash').classList.contains('flipped')) grade(+e.key - 1);
+});
+
+/* ================= Arranque ================= */
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+route();
+})();
