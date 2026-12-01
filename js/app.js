@@ -17,7 +17,7 @@ const LANGS = { es: 'Español', en: 'English', fr: 'Français' };
 
 /* ================= Estado / progreso ================= */
 const defaults = () => ({
-  settings: { lang: 'es', showPinyin: true, rate: 0.9, slowRate: 0.6, audioV: 2, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10, theme: 'dark' },
+  settings: { lang: 'es', showPinyin: true, rate: 0.9, slowRate: 0.6, audioV: 2, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10, theme: 'dark', toneColors: true },
   xp: 0,
   streak: { count: 0, best: 0, last: null },
   days: {},          // 'YYYY-MM-DD': { xp, daily }
@@ -115,7 +115,10 @@ function confetti() {
   }
   document.body.appendChild(box); setTimeout(() => box.remove(), 3000);
 }
-const pyHTML = p => S.settings.showPinyin ? `<div class="py">${esc(p.pinyin ?? p.py)}</div>` : '';
+/* Pinyin coloreado por tono (js/tonos.js) */
+const pyIn = p => { const t = typeof p === 'string' ? p : (p.pinyin ?? p.py); return S.settings.toneColors && window.Tonos ? Tonos.html(t) : esc(t); };
+window.pyIn = pyIn;
+const pyHTML = p => S.settings.showPinyin ? `<div class="py">${pyIn(p)}</div>` : '';
 const starsHTML = n => '★'.repeat(n) + '<span class="muted">' + '★'.repeat(3 - n) + '</span>';
 const bar = (pct, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
 
@@ -388,7 +391,7 @@ function route() {
   app.classList.toggle('wide', view === 'pizarra');
   document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
     el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio')));
-  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra };
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, tonos: viewTones };
   (views[view] || viewHome)();
   window.scrollTo(0, 0);
   updateTop();
@@ -452,6 +455,7 @@ function viewHome() {
       <a class="card tile" href="#/tarjetas"><div class="big">🃏</div><h3>Tarjetas</h3><div class="small muted">${pend.rev} repasos · ${pend.nw} nuevas</div></a>
       <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Regateo</h3><div class="small muted">Récord: ${S.haggle.best} pts</div></a>
       <a class="card tile" href="#/escenarios"><div class="big">🗺️</div><h3>Escenarios</h3><div class="small muted">${C.scenarios.length} módulos</div></a>
+      <a class="card tile" href="#/tonos"><div class="big">🎵</div><h3>Tonos</h3><div class="small muted">mǎi / mài · sì / shí</div></a>
     </div>
 
     <div class="card">
@@ -587,7 +591,7 @@ function answerListen(i) {
   if (ok) { q.correct++; addXP(5); } else btns[i].classList.add('wrong');
   q.el.querySelector('#qfb').innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}">
     <b>${ok ? '✅ ¡Correcto!' : '❌ Casi…'}</b>
-    <div class="zh" style="font-size:1.2rem;margin-top:4px">${esc(cur.phrase.zh)}</div><div class="py">${esc(cur.phrase.pinyin ?? cur.phrase.py)}</div><div class="tr">${esc(tr(cur.phrase))}</div>
+    <div class="zh" style="font-size:1.2rem;margin-top:4px">${esc(cur.phrase.zh)}</div><div class="py">${pyIn(cur.phrase)}</div><div class="tr">${esc(tr(cur.phrase))}</div>
     <button class="btn primary block" style="margin-top:10px" data-act="listenNext">Siguiente →</button></div>`;
 }
 
@@ -794,8 +798,8 @@ function startCards(deckId) {
 function cardHTML(item, rev) {
   const c = item.c;
   const front = rev ? `<div class="zh" style="font-family:inherit;font-size:1.6rem">${esc(tr(c))}</div><div class="small muted" style="margin-top:10px">¿Cómo se dice en chino?</div>`
-    : `<div class="zh xxl">${esc(c.zh)}</div>${S.settings.showPinyin && localGet('pyFront') ? `<div class="py">${esc(c.pinyin ?? c.py)}</div>` : ''}<div class="small muted" style="margin-top:10px">Toca para ver la respuesta</div>`;
-  const back = `<div class="zh xxl">${esc(c.zh)}</div><div class="py" style="font-size:1.2rem">${esc(c.pinyin ?? c.py)}</div><div class="tr" style="font-size:1.15rem">${esc(tr(c))}</div>`;
+    : `<div class="zh xxl">${esc(c.zh)}</div>${S.settings.showPinyin && localGet('pyFront') ? `<div class="py">${pyIn(c)}</div>` : ''}<div class="small muted" style="margin-top:10px">Toca para ver la respuesta</div>`;
+  const back = `<div class="zh xxl">${esc(c.zh)}</div><div class="py" style="font-size:1.2rem">${pyIn(c)}</div><div class="tr" style="font-size:1.15rem">${esc(tr(c))}</div>`;
   return `<div class="flash" id="flash"><div class="flash-inner" data-act="flip">
       <div class="flash-face">${front}</div><div class="flash-face flash-back">${back}</div></div></div>
     <div class="row" style="justify-content:center;margin-bottom:12px">
@@ -837,6 +841,85 @@ function grade(g) {
   if (g === 0) R.queue.splice(Math.min(R.queue.length, 3), 0, item);
   else R.done++;
   showCard(R.container);
+}
+
+/* ================= Vista: Tonos ================= */
+const TONE_NAMES = ['', '1.º alto y plano ¯', '2.º sube ˊ', '3.º baja y sube ˇ', '4.º cae fuerte ˋ', 'neutro (corto)'];
+const toneLegend = () => [1, 2, 3, 4, 5].map(t => `<span class="t${t}">${['', 'mā', 'má', 'mǎ', 'mà', 'ma'][t]}</span>`).join(' · ');
+/* Pares mínimos: palabras que solo cambian por el tono. Los tres primeros son clave en el mercado. */
+const TONE_PAIRS = [
+  { key: true, a: { zh: '买', pinyin: 'mǎi', es: 'comprar' }, b: { zh: '卖', pinyin: 'mài', es: 'vender' }, tip: '买 mǎi (3.º, baja y sube) = comprar · 卖 mài (4.º, cae) = vender. ¡Confundirlos cambia todo el trato!' },
+  { key: true, a: { zh: '四', pinyin: 'sì', es: 'cuatro' }, b: { zh: '十', pinyin: 'shí', es: 'diez' }, tip: '四 sì (4.º, sin “h”) = 4 · 十 shí (2.º, con “sh”) = 10. En los precios, pide que lo escriban si dudas.' },
+  { key: true, a: { zh: '钱', pinyin: 'qián', es: 'dinero' }, b: { zh: '欠', pinyin: 'qiàn', es: 'deber (dinero)' }, tip: '钱 qián (2.º, sube) = dinero · 欠 qiàn (4.º, cae) = deber.' },
+  { key: true, a: { zh: '我要买', pinyin: 'wǒ yào mǎi', es: 'quiero comprar' }, b: { zh: '我要卖', pinyin: 'wǒ yào mài', es: 'quiero vender' }, tip: 'Misma frase, solo cambia el último tono.' },
+  { key: true, a: { zh: '四十', pinyin: 'sìshí', es: 'cuarenta (40)' }, b: { zh: '十四', pinyin: 'shísì', es: 'catorce (14)' }, tip: '四十 = 4×10 = 40 · 十四 = 10+4 = 14.' },
+  { a: { zh: '四块', pinyin: 'sì kuài', es: '4 yuanes' }, b: { zh: '十块', pinyin: 'shí kuài', es: '10 yuanes' }, tip: 'Escucha la “sh” y el tono: sì cae, shí sube.' },
+  { a: { zh: '汤', pinyin: 'tāng', es: 'sopa' }, b: { zh: '糖', pinyin: 'táng', es: 'azúcar' }, tip: '1.º plano vs 2.º que sube.' },
+  { a: { zh: '九', pinyin: 'jiǔ', es: 'nueve' }, b: { zh: '旧', pinyin: 'jiù', es: 'viejo / usado' }, tip: '九 jiǔ baja y sube · 旧 jiù cae.' },
+  { a: { zh: '水', pinyin: 'shuǐ', es: 'agua' }, b: { zh: '税', pinyin: 'shuì', es: 'impuesto' }, tip: '水 shuǐ (3.º) · 税 shuì (4.º): útil en la aduana.' },
+  { a: { zh: '妈', pinyin: 'mā', es: 'mamá' }, b: { zh: '马', pinyin: 'mǎ', es: 'caballo' }, tip: 'El clásico: mā plano, mǎ baja y sube.' }
+];
+function viewTones() {
+  render(`
+    <h1>🎵 Tonos</h1>
+    <p class="muted">En mandarín el tono cambia el significado. Cada color del pinyin es un tono:</p>
+    <div class="card"><div class="tone-legend">${[1, 2, 3, 4, 5].map(t => `<button class="tone-chip" data-act="say" data-zh="${['', '妈', '麻', '马', '骂', '吗'][t]}"><b class="t${t}">${['', 'mā', 'má', 'mǎ', 'mà', 'ma'][t]}</b><small>${TONE_NAMES[t]}</small></button>`).join('')}</div>
+      <p class="small muted" style="margin:10px 0 0">Toca cada uno para escucharlo. El color aparece en todo el pinyin de la app (puedes desactivarlo en Ajustes).</p></div>
+    <div class="card">
+      <h3>Pares mínimos del mercado</h3>
+      <p class="small muted">Escucha y elige qué palabra oíste. ${TTS.ok ? '' : 'Sin voz disponible: el quiz será de lectura.'}</p>
+      <button class="btn primary block" data-act="toneStart">▶️ Empezar quiz (10 preguntas)</button>
+    </div>
+    <div class="card">
+      <h3>Practica los pares</h3>
+      ${TONE_PAIRS.map(pr => `<div class="pair-row">${[pr.a, pr.b].map(w => `<button class="pair-word" data-act="say" data-zh="${esc(w.zh)}">
+          <span class="zh">${esc(w.zh)}</span><span class="py">${pyIn(w.pinyin)}</span><span class="small muted">${esc(w.es)}</span></button>`).join('<span class="vs">vs</span>')}</div>`).join('')}
+    </div>`);
+}
+function toneStart() {
+  const listen = TTS.ok;
+  const base = TONE_PAIRS.filter(p => p.key);
+  const pairs = shuffle(base.concat(base, pick(TONE_PAIRS.filter(p => !p.key), 4))).slice(0, 10);
+  routeState.tone = { qs: pairs.map(pr => ({ pr, ans: Math.random() < 0.5 ? 0 : 1, type: listen && Math.random() < 0.75 ? 'listen' : 'read' })), i: 0, ok: 0, answered: false };
+  render(`<button class="back" data-act="go" data-href="#/tonos">← Tonos</button><h2>Quiz de tonos</h2><div id="tonebox"></div>`);
+  showToneQ();
+}
+function showToneQ() {
+  const T = routeState.tone, box = document.getElementById('tonebox'); if (!box) return;
+  if (T.i >= T.qs.length) {
+    const pct = Math.round(T.ok / T.qs.length * 100);
+    addXP(T.ok * 2);
+    if (pct >= 80) confetti();
+    box.innerHTML = `<div class="card center"><div class="zh xxl">${pct >= 80 ? '🎯' : pct >= 50 ? '👂' : '💪'}</div>
+      <h2>${T.ok}/${T.qs.length} correctas</h2><p class="muted">${pct >= 80 ? '¡Tienes buen oído para los tonos!' : 'Los tonos se entrenan escuchando: repite el quiz unos días seguidos.'} (+${T.ok * 2} XP)</p>
+      <div class="row" style="justify-content:center"><button class="btn primary" data-act="toneStart">🔁 Otra vez</button><a class="btn" href="#/tonos">Volver</a></div></div>`;
+    return;
+  }
+  const q = T.qs[T.i], words = [q.pr.a, q.pr.b], target = words[q.ans];
+  T.answered = false;
+  box.innerHTML = `<div class="small muted" style="margin-bottom:6px">Pregunta ${T.i + 1} de ${T.qs.length} · ✅ ${T.ok}</div>${bar(T.i / T.qs.length * 100)}
+    <div class="card center" style="margin-top:12px">
+      ${q.type === 'listen' ? `<p class="muted">¿Qué palabra oíste?</p>
+        <div class="row" style="justify-content:center"><button class="btn primary" data-act="say" data-zh="${esc(target.zh)}">🔊 Escuchar</button>
+        <button class="btn" data-act="say" data-slow="1" data-zh="${esc(target.zh)}">🐢 Lento</button></div>`
+      : `<p class="muted">¿Cómo se pronuncia?</p><div class="zh xxl">${esc(target.zh)}</div><div class="tr">${esc(target.es)}</div>`}
+    </div>
+    <div class="options">${words.map((w, i) => `<button class="opt" data-act="toneAns" data-i="${i}">
+      ${q.type === 'listen' ? `<div class="zh">${esc(w.zh)}</div><div class="py">${pyIn(w.pinyin)}</div><div class="tr small">${esc(w.es)}</div>`
+        : `<div class="py" style="font-size:1.5rem">${pyIn(w.pinyin)}</div>`}</button>`).join('')}</div>
+    <div id="tonefb"></div>`;
+  if (q.type === 'listen') TTS.speak(target.zh, false, box.querySelector('.btn.primary'));
+}
+function toneAns(i) {
+  const T = routeState.tone; if (!T || T.answered) return;
+  T.answered = true;
+  const q = T.qs[T.i], good = i === q.ans, btns = document.querySelectorAll('#tonebox .opt');
+  btns[q.ans].classList.add('correct'); if (!good) btns[i].classList.add('wrong');
+  if (good) T.ok++;
+  const w = [q.pr.a, q.pr.b];
+  document.getElementById('tonefb').innerHTML = `<div class="feedback ${good ? 'good' : 'bad'}"><b>${good ? '✅ ¡Correcto!' : '❌ Era ' + esc(w[q.ans].zh) + ' ' + w[q.ans].pinyin}</b><div class="small" style="margin-top:4px">${esc(q.pr.tip)}</div>
+    <div class="row" style="margin-top:8px;flex-wrap:wrap">${w.map(x => `<button class="btn sm" data-act="say" data-zh="${esc(x.zh)}">🔊 ${esc(x.zh)} <span class="py" style="margin:0">${pyIn(x.pinyin)}</span></button>`).join('')}</div></div>
+    <button class="btn primary block" style="margin-top:10px" data-act="toneNext">Siguiente →</button>`;
 }
 
 /* ================= Vista: Regateo ================= */
@@ -995,6 +1078,8 @@ function viewSettings() {
     <div class="card">
       <div class="set-row"><div><b>Mostrar pinyin</b><div class="small muted">Desactívalo para entrenar la lectura de caracteres.</div></div>
         <label class="switch"><input type="checkbox" data-set="showPinyin" ${s.showPinyin ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><b>Colorear el pinyin por tono</b><div class="small muted">${toneLegend()}</div></div>
+        <label class="switch"><input type="checkbox" data-set="toneColors" ${s.toneColors ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><b>Reproducir audio automáticamente</b></div>
         <label class="switch"><input type="checkbox" data-set="autoplay" ${s.autoplay ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><b>Pinyin en el frente de las tarjetas</b></div>
@@ -1061,6 +1146,9 @@ function viewSettings() {
 const actions = {
   go: d => { if (location.hash === d.href) route(); else location.hash = d.href; },
   sayTest: (d, el) => TTS.speak('你好！这个多少钱？', !!d.slow, el),
+  toneStart: () => toneStart(),
+  toneAns: d => toneAns(+d.i),
+  toneNext: () => { routeState.tone.i++; showToneQ(); },
   hideVoiceWarn: () => { try { sessionStorage.setItem('mc.voiceWarn', '0'); } catch (e) {} voiceWarn(); },
   say: (d, el) => {
     TTS.speak(d.zh, !!d.slow, el);
