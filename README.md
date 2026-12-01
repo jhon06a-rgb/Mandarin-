@@ -3,22 +3,23 @@
 App web para aprender mandarín enfocado en **comprar, negociar y vender** en los mercados mayoristas de Cantón (Guangzhou). Sin instalaciones ni servidores: es solo `index.html` + CSS + JS.
 
 ## Qué incluye
-- **Escenarios por niveles**: 3 completos (saludar y precio · descuento por cantidad y MOQ · tallas, colores y calidad) + 6 módulos en vista previa (comparar proveedores, reclamar, envío y aduana, pago, cerrar el trato, vender).
-- Cada escenario: 📖 Frases (escuchar normal/lento, leer, repetir con micrófono) · 👂 Escuchar (quiz) · 🎤 Hablar (pronunciación con nota) · 🎭 Rol (diálogo tipo chat donde respondes tú, tocando o hablando).
-- Traducciones en español, inglés o francés (Ajustes).
-- 🃏 Tarjetas con repaso espaciado (números, precios, materiales, tallas, colores, comercio + tus frases guardadas con ⭐).
-- 🏷️ Mini juego de regateo.
-- ✍️ Pizarra: práctica de escritura en cuadrícula 米字格 con guía en fuente de pincel, dedo o lápiz (grosor por presión), orden de trazos y galería “Mis intentos”. Atajos: ← → palabra · B borrar · G guía · C siguiente carácter · clic derecho del lápiz = borrar · clic medio = guía.
-- 🎨 Tema oscuro, claro o automático.
-- ⚡ Reto diario (5–10 min) con racha, XP y niveles desde HSK 1.
-- Progreso guardado en el navegador (exportable). Funciona sin conexión una vez abierta (service worker).
+- **Escenarios por niveles** (precio, volumen/MOQ, tallas y calidad, números, envío, pago + vistas previas). Cada uno: 📖 Frases · 👂 Escuchar (quiz) · 🎤 Hablar (pronunciación con nota) · 🎭 Rol (diálogo **ramificado**: cada respuesta cambia el final).
+- 🃏 **Tarjetas con repaso espaciado** (SM-2 simplificado: Otra vez / Difícil / Bien / Fácil) y contador **“Pendientes hoy”** en Inicio y en la barra inferior.
+- 🔊 **Audio en chino** (voz del navegador `zh-CN`): normal (0.9) y lento 🐢 (0.6). Aviso con instrucciones si el dispositivo no tiene voz china.
+- 🎵 **Tonos**: pinyin coloreado por tono en toda la app y quiz de pares mínimos (mǎi/mài, sì/shí, qián/qiàn, 四十/十四…).
+- 📢 **Mostrar al vendedor**: la frase a pantalla completa en hanzi gigante + pinyin + español.
+- ✍️ **Escribir**: orden de trazos con [hanzi-writer](https://hanziwriter.org) sobre cuadrícula 米字格, animación y modo práctica (números 一…万, 多少钱, 价, 贵, 便宜, 码, 色, 件, 条, 好, 不, 要, 我, 这个, 你好). Pizarra libre con lápiz/dedo.
+- 🧮 **Calculadora de regateo**: precio × cantidad − descuento (%, ¥/unidad o ¥ total) → frases en chino listas para decir o mostrar, y conversión ¥ → pesos colombianos con tasa editable.
+- 🏷️ Mini juego de regateo, ⚡ reto diario con racha y XP, tema claro/oscuro.
+- 📴 **Sin conexión**: el service worker guarda la app, hanzi-writer y los trazos. Instálala con “Añadir a pantalla de inicio”.
+- Progreso guardado en el navegador (`localStorage`, exportable).
 
 ## Requisitos del navegador
 - **Voz**: síntesis de voz del navegador en `zh-CN`. Si no suena en chino, instala una voz china (Android: Google TTS → Chino; iPhone: Accesibilidad → Contenido leído → Voces).
 - **Micrófono**: reconocimiento de voz en Chrome (Android/PC) o Safari (iPhone/iPad). Si no está disponible, la app ofrece autoevaluación.
 
 ## Añadir contenido
-Todo el contenido está en [`js/content.js`](js/content.js), documentado al inicio del archivo. Para un nuevo escenario copia un bloque de `scenarios`, cambia el `id` y escribe frases y (opcionalmente) un `dialogue`. Lo mismo para mazos (`decks`), rondas de regateo (`haggle`) y lecciones de escritura (`writing`). No hace falta tocar `app.js`.
+El contenido está en [`js/content.js`](js/content.js) (escenarios, mazos `decks`, regateo `haggle`, pizarra `writing`, caracteres de Escribir `escribir`) y los diálogos ramificados en [`js/dialogos.js`](js/dialogos.js), ambos documentados al inicio. No hace falta tocar `app.js`. Si cambias la lista `escribir`, el service worker descargará los nuevos trazos.
 
 ## Usar localmente
 Abre `index.html` en el navegador (el micrófono necesita `https`, por eso conviene usar la versión publicada en GitHub Pages).

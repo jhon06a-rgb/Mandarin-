@@ -472,3 +472,4 @@ body.noscroll { overflow: hidden; }
 .pending-num:not(:empty) { font-size: 1.7rem; }
 .calc-rate { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 1rem; } .calc-rate input { flex: 1; margin-top: 0 !important; }
 .chip[hidden] { display: none; }
+.hint-seg button { white-space: normal; font-size: .8rem; padding: 7px 4px; line-height: 1.2; }

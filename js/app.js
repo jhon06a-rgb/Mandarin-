@@ -147,7 +147,7 @@ const TTS = {
   /* slow=false → velocidad normal (0.9 por defecto) · slow=true → lenta (0.6) */
   speak(text, slow = false, btn) {
     if (!this.ok) { toast('Tu navegador no tiene voz (síntesis de habla).'); return Promise.resolve(); }
-    if (this.loaded && !this.hasZh() && !this.warned) { this.warned = true; toast('⚠️ No hay voz china instalada: puede sonar mal. Mira el aviso arriba.', 3500); }
+    if (this.loaded && !this.hasZh() && !this.warned) { this.warned = true; toast('⚠️ No hay voz china instalada: puede sonar mal. Instrucciones en Ajustes → Voz.', 3500); }
     document.querySelectorAll('.speaking').forEach(b => b.classList.remove('speaking'));
     btn?.classList.add('speaking');
     return new Promise(res => {
@@ -687,7 +687,7 @@ function tabRole(s, el) {
   el.innerHTML = `
     <div class="card flat small">
       <div class="row between wrap"><span>🎭 Eres el comprador. Cada respuesta cambia cómo sigue la conversación.</span>
-      <div class="seg" style="min-width:250px;margin-top:6px">
+      <div class="seg hint-seg" style="width:100%;margin-top:6px">
         ${[['full', 'Con ayuda'], ['zh', 'Sin traducción'], ['tr', 'Reto: solo idea']].map(([k, l]) => `<button class="${S.settings.hint === k ? 'active' : ''}" data-act="hint" data-h="${k}">${l}</button>`).join('')}
       </div></div>
     </div>
