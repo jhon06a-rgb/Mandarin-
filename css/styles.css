@@ -423,3 +423,19 @@ input[type="range"] { width: 140px; accent-color: var(--red); }
 .pair-word .zh { font-size: 1.4rem; } .pair-word .py { margin: 0; }
 .vs { color: var(--muted); font-size: .8rem; }
 #tonebox .options { grid-template-columns: 1fr 1fr; }
+
+/* ===== Mostrar al vendedor ===== */
+body.noscroll { overflow: hidden; }
+.show-seller { position: fixed; inset: 0; z-index: 1000; background: #fffdf7; color: #111; display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 14px); }
+.show-seller .ss-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.show-seller .ss-hint { font-size: .8rem; color: #777; text-align: center; }
+.show-seller .ss-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid #ddd; background: #fff; font-size: 1.2rem; color: #111; cursor: pointer; flex: none; }
+.show-seller .ss-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; overflow: hidden; }
+.show-seller .ss-zh { font-family: var(--zh); font-weight: 700; line-height: 1.12; word-break: break-all; color: #000; }
+.show-seller .ss-py { font-size: clamp(1.3rem, 6vw, 2.6rem); margin-top: .4em; font-weight: 600; }
+.show-seller .ss-es { font-size: clamp(1rem, 4.5vw, 1.6rem); color: #444; margin-top: .4em; }
+.show-seller .ss-bottom { display: flex; gap: 10px; justify-content: center; }
+.show-seller .btn:not(.primary) { background: #f0eee8; color: #111; border-color: #ddd; }
+.show-seller { --t1: #d62f36; --t2: #c26a00; --t3: #108a52; --t4: #1f6fd1; --t5: #6b7385; }
+.show-seller.rot .ss-body { transform: rotate(180deg); }

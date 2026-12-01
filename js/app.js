@@ -304,6 +304,47 @@ function onSpeechScore(btn, stars) {
 }
 const hooks = {};
 
+/* ================= Mostrar al vendedor (pantalla completa) ================= */
+const showAttrs = p => `data-act="show" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin ?? p.py ?? '')}" data-es="${esc(p.es ?? tr(p))}"`;
+const showBtn = (p, cls = 'icon-btn') => `<button class="${cls}" ${showAttrs(p)} title="Mostrar al vendedor">📢</button>`;
+function showToSeller({ zh, py, es: sp }) {
+  closeShow();
+  const ov = document.createElement('div');
+  ov.className = 'overlay show-seller';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Mostrar al vendedor');
+  ov.innerHTML = `
+    <div class="ss-top"><button class="ss-btn" data-act="showClose" aria-label="Cerrar">✕</button>
+      <span class="ss-hint">Muestra esta pantalla al vendedor</span>
+      <button class="ss-btn" data-act="showRotate" aria-label="Girar">⟳</button></div>
+    <div class="ss-body" data-act="showClose">
+      <div class="ss-zh" lang="zh-CN">${esc(zh)}</div>
+      ${py ? `<div class="ss-py">${pyIn(py)}</div>` : ''}
+      ${sp ? `<div class="ss-es">${esc(sp)}</div>` : ''}
+    </div>
+    <div class="ss-bottom"><button class="btn primary" data-act="say" data-zh="${esc(zh)}">🔊 Reproducir</button>
+      <button class="btn" data-act="say" data-slow="1" data-zh="${esc(zh)}">🐢 Lento</button></div>`;
+  document.body.appendChild(ov);
+  document.body.classList.add('noscroll');
+  fitShow();
+  try { navigator.wakeLock?.request('screen').then(l => { ov._lock = l; }).catch(() => {}); } catch (e) {}
+}
+function fitShow() {
+  const ov = document.querySelector('.show-seller'); if (!ov) return;
+  const el = ov.querySelector('.ss-zh'), body = ov.querySelector('.ss-body');
+  const W = body.clientWidth * 0.94, H = body.clientHeight * (ov.querySelector('.ss-py') ? 0.58 : 0.8);
+  const n = Math.max(1, [...el.textContent.replace(/[，。！？、,.!?\s]/g, '')].length + 0.6);
+  let best = 16;
+  for (let lines = 1; lines <= 5; lines++) best = Math.max(best, Math.min(W / Math.ceil(n / lines), H / lines / 1.15));
+  el.style.fontSize = Math.floor(best) + 'px';
+}
+function closeShow() {
+  const ov = document.querySelector('.show-seller'); if (!ov) return;
+  try { ov._lock?.release(); } catch (e) {}
+  ov.remove(); document.body.classList.remove('noscroll');
+}
+window.addEventListener('resize', fitShow);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeShow(); });
+
 /* ================= Tarjetas: repaso espaciado ================= */
 function allDecks() {
   const decks = C.decks.slice();
@@ -385,6 +426,7 @@ function route() {
   const parts = (location.hash.replace(/^#\/?/, '') || 'inicio').split('/');
   const [view, a, b] = parts;
   try { speechSynthesis.cancel(); } catch (e) {}
+  closeShow();
   if (currentRec) { try { currentRec.abort(); } catch (e) {} currentRec = null; }
   routeState = {};
   window.Pizarra?.unmount();
@@ -460,7 +502,7 @@ function viewHome() {
 
     <div class="card">
       <div class="row between"><h3>💬 Frase del día</h3>
-        <div class="row"><button class="icon-btn" data-act="say" data-zh="${esc(pod.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(pod.zh)}">🐢</button></div></div>
+        <div class="row"><button class="icon-btn" data-act="say" data-zh="${esc(pod.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(pod.zh)}">🐢</button>${showBtn(pod)}</div></div>
       <div class="zh xl">${esc(pod.zh)}</div>${pyHTML(pod)}<div class="tr">${esc(tr(pod))}</div>
     </div>
   `);
@@ -528,6 +570,7 @@ function tabPhrases(s, el) {
           <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Escuchar">🔊</button>
           <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Más lento">🐢</button>
           <button class="icon-btn mic" data-act="mic" data-zh="${esc(p.zh)}" data-out="res-${i}" data-key="${s.id}|${i}" title="Repetir con el micrófono">🎤</button>
+          ${showBtn(p)}
           <span class="small muted">${st.heard.includes(i) ? '✓ escuchada' : ''} ${st.speak[i] ? '· ' + '★'.repeat(st.speak[i]) : ''}</span>
         </div>
         <div class="result" id="res-${i}"></div>
@@ -657,7 +700,7 @@ function bubbleHTML(line, who) {
   return `<div class="msg ${who === 'me' ? 'me' : ''}"><div class="avatar">${who === 'me' ? '🧑' : '🧔🏻'}</div>
     <div class="bubble"><div class="zh">${esc(line.zh)}</div>${pyHTML(line)}
       <div class="tr ${showTr ? '' : 'blur'}" data-act="unblur">${esc(tr(line))}</div>
-      <div class="bubble-tools"><button data-act="say" data-zh="${esc(line.zh)}">🔊</button><button data-act="say" data-slow="1" data-zh="${esc(line.zh)}">🐢</button></div>
+      <div class="bubble-tools"><button data-act="say" data-zh="${esc(line.zh)}">🔊</button><button data-act="say" data-slow="1" data-zh="${esc(line.zh)}">🐢</button><button ${showAttrs(line)} title="Mostrar al vendedor">📢</button></div>
     </div></div>`;
 }
 async function advanceRole() {
@@ -806,6 +849,7 @@ function cardHTML(item, rev) {
       <button class="icon-btn" data-act="say" data-zh="${esc(c.zh)}">🔊</button>
       <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(c.zh)}">🐢</button>
       <button class="icon-btn mic" data-act="mic" data-zh="${esc(c.zh)}" data-out="card-res">🎤</button>
+      ${showBtn(c)}
     </div>
     <div class="result" id="card-res"></div>
     <div id="gradebox"><button class="btn primary block" data-act="flip">Mostrar respuesta</button></div>`;
@@ -1149,6 +1193,9 @@ const actions = {
   toneStart: () => toneStart(),
   toneAns: d => toneAns(+d.i),
   toneNext: () => { routeState.tone.i++; showToneQ(); },
+  show: d => showToSeller({ zh: d.zh, py: d.py, es: d.es }),
+  showClose: () => closeShow(),
+  showRotate: () => { const ov = document.querySelector('.show-seller'); ov?.classList.toggle('rot'); fitShow(); },
   hideVoiceWarn: () => { try { sessionStorage.setItem('mc.voiceWarn', '0'); } catch (e) {} voiceWarn(); },
   say: (d, el) => {
     TTS.speak(d.zh, !!d.slow, el);
