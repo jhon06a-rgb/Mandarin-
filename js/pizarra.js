@@ -185,7 +185,7 @@ function renderCard() {
     <div class="pz-head">
       <div class="pz-word" lang="zh-CN">${[...w.chars].map((c, i) => `<span class="${i === P.c ? 'cur' : ''}" data-pz="char" data-i="${i}" title="Practicar ${esc(c.c)}">${esc(c.c)}</span>`).join('')}</div>
       <div class="grow">
-        <div class="py pz-py">${esc(w.py)}</div>
+        <div class="py pz-py">${esc(w.pinyin ?? w.py)}</div>
         <div class="pz-mean">${esc(tr(w))}</div>
       </div>
       <div class="pz-say">
@@ -195,7 +195,7 @@ function renderCard() {
     </div>
     <div class="pz-stroke" data-pz="more">
       <div class="row" style="gap:8px;margin-bottom:2px"><b class="pz-ch" lang="zh-CN">${esc(ch.c)}</b>
-        <span class="py" style="margin:0">${esc(ch.py)}</span><span class="tag">${ch.n} ${ch.n === 1 ? 'trazo' : 'trazos'}</span>
+        <span class="py" style="margin:0">${esc(ch.pinyin ?? ch.py)}</span><span class="tag">${ch.n} ${ch.n === 1 ? 'trazo' : 'trazos'}</span>
         ${w.chars.length > 1 ? `<span class="small muted">carácter ${P.c + 1}/${w.chars.length}</span>` : ''}</div>
       <div class="small pz-order">${esc(ch.o)}</div>
     </div>`;

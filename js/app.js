@@ -109,7 +109,7 @@ function confetti() {
   }
   document.body.appendChild(box); setTimeout(() => box.remove(), 3000);
 }
-const pyHTML = p => S.settings.showPinyin ? `<div class="py">${esc(p.py)}</div>` : '';
+const pyHTML = p => S.settings.showPinyin ? `<div class="py">${esc(p.pinyin ?? p.py)}</div>` : '';
 const starsHTML = n => '★'.repeat(n) + '<span class="muted">' + '★'.repeat(3 - n) + '</span>';
 const bar = (pct, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
 
@@ -544,7 +544,7 @@ function answerListen(i) {
   if (ok) { q.correct++; addXP(5); } else btns[i].classList.add('wrong');
   q.el.querySelector('#qfb').innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}">
     <b>${ok ? '✅ ¡Correcto!' : '❌ Casi…'}</b>
-    <div class="zh" style="font-size:1.2rem;margin-top:4px">${esc(cur.phrase.zh)}</div><div class="py">${esc(cur.phrase.py)}</div><div class="tr">${esc(tr(cur.phrase))}</div>
+    <div class="zh" style="font-size:1.2rem;margin-top:4px">${esc(cur.phrase.zh)}</div><div class="py">${esc(cur.phrase.pinyin ?? cur.phrase.py)}</div><div class="tr">${esc(tr(cur.phrase))}</div>
     <button class="btn primary block" style="margin-top:10px" data-act="listenNext">Siguiente →</button></div>`;
 }
 
@@ -750,8 +750,8 @@ function startCards(deckId) {
 function cardHTML(item, rev) {
   const c = item.c;
   const front = rev ? `<div class="zh" style="font-family:inherit;font-size:1.6rem">${esc(tr(c))}</div><div class="small muted" style="margin-top:10px">¿Cómo se dice en chino?</div>`
-    : `<div class="zh xxl">${esc(c.zh)}</div>${S.settings.showPinyin && localGet('pyFront') ? `<div class="py">${esc(c.py)}</div>` : ''}<div class="small muted" style="margin-top:10px">Toca para ver la respuesta</div>`;
-  const back = `<div class="zh xxl">${esc(c.zh)}</div><div class="py" style="font-size:1.2rem">${esc(c.py)}</div><div class="tr" style="font-size:1.15rem">${esc(tr(c))}</div>`;
+    : `<div class="zh xxl">${esc(c.zh)}</div>${S.settings.showPinyin && localGet('pyFront') ? `<div class="py">${esc(c.pinyin ?? c.py)}</div>` : ''}<div class="small muted" style="margin-top:10px">Toca para ver la respuesta</div>`;
+  const back = `<div class="zh xxl">${esc(c.zh)}</div><div class="py" style="font-size:1.2rem">${esc(c.pinyin ?? c.py)}</div><div class="tr" style="font-size:1.15rem">${esc(tr(c))}</div>`;
   return `<div class="flash" id="flash"><div class="flash-inner" data-act="flip">
       <div class="flash-face">${front}</div><div class="flash-face flash-back">${back}</div></div></div>
     <div class="row" style="justify-content:center;margin-bottom:12px">
