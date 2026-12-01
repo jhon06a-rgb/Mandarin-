@@ -457,3 +457,17 @@ body.noscroll { overflow: hidden; }
 .es-status { min-height: 2.6em; text-align: center; margin-top: 10px; }
 .es-tools { justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .es-tools .btn.on { border-color: var(--gold); color: var(--gold); }
+
+/* ===== Calculadora ===== */
+.calc label { display: block; font-size: .85rem; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
+.calc input, .calc select { display: block; width: 100%; margin-top: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px; font: inherit; font-size: 1.05rem; }
+.calc .seg { margin-top: 4px; } .calc .seg button { padding: 8px 2px; font-size: .82rem; }
+.calc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.calc-line { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.calc-line small { grid-column: 2; text-align: right; color: var(--muted); }
+.calc-line b { text-align: right; }
+.calc-line.total b { font-size: 1.4rem; color: var(--gold); }
+.calc-line:last-child { border-bottom: 0; }
+.calc-best { border: 1px solid rgba(246,185,59,.45); }
+.pending-num:not(:empty) { font-size: 1.7rem; }
+.calc-rate { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 1rem; } .calc-rate input { flex: 1; margin-top: 0 !important; }

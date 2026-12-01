@@ -25,7 +25,8 @@ const defaults = () => ({
   cards: {},         // cardId: { iv, ef, due, reps, lapses }
   newSeen: {},       // 'YYYY-MM-DD': n
   saved: [],         // frases guardadas (zh)
-  haggle: { best: 0, games: 0 }
+  haggle: { best: 0, games: 0 },
+  calc: { price: 80, qty: 500, cl: '件', disc: 10, dtype: 'pct', rate: 550 }
 });
 let S = load();
 function load() {
@@ -33,7 +34,7 @@ function load() {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw) {
       const d = defaults();
-      const st = { ...d, ...raw, settings: { ...d.settings, ...raw.settings }, streak: { ...d.streak, ...raw.streak }, haggle: { ...d.haggle, ...raw.haggle } };
+      const st = { ...d, ...raw, settings: { ...d.settings, ...raw.settings }, streak: { ...d.streak, ...raw.streak }, haggle: { ...d.haggle, ...raw.haggle }, calc: { ...d.calc, ...raw.calc } };
       if (!raw.settings?.audioV) { st.settings.rate = 0.9; st.settings.slowRate = 0.6; st.settings.audioV = 2; } // nuevas velocidades por defecto
       return st;
     }
@@ -434,7 +435,7 @@ function route() {
   app.classList.toggle('wide', view === 'pizarra');
   document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
     el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio') || (view === 'pizarra' && el.dataset.nav === 'escribir') || (view === 'tonos' && el.dataset.nav === 'inicio') || (view === 'calculadora' && el.dataset.nav === 'regateo')));
-  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones };
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones, calculadora: viewCalc };
   (views[view] || viewHome)();
   window.scrollTo(0, 0);
   updateTop();
@@ -967,10 +968,133 @@ function toneAns(i) {
     <button class="btn primary block" style="margin-top:10px" data-act="toneNext">Siguiente →</button>`;
 }
 
+/* ================= Vista: Calculadora de regateo ================= */
+const NUM_PY = { 零: 'líng', 一: 'yī', 二: 'èr', 两: 'liǎng', 三: 'sān', 四: 'sì', 五: 'wǔ', 六: 'liù', 七: 'qī', 八: 'bā', 九: 'jiǔ', 十: 'shí', 百: 'bǎi', 千: 'qiān', 万: 'wàn', 块: 'kuài', 毛: 'máo' };
+const CLS = [
+  { zh: '件', py: 'jiàn', es: 'piezas (ropa)' }, { zh: '条', py: 'tiáo', es: 'pantalones, faldas…' }, { zh: '双', py: 'shuāng', es: 'pares' },
+  { zh: '个', py: 'gè', es: 'unidades' }, { zh: '套', py: 'tào', es: 'conjuntos' }, { zh: '箱', py: 'xiāng', es: 'cajas' }, { zh: '米', py: 'mǐ', es: 'metros' }
+];
+const yiBefore = py => (window.Tonos && Tonos.tone(py) === 4 ? 'yí' : 'yì'); // sandhi de 一
+/* número chino coloquial: 2 → 两 delante de clasificador; 200 → 两百 */
+function qtyCn(n) {
+  let c = num2cn(n);
+  if (c === '二') return '两';
+  return c.replace(/^二(?=[百千万])/, '两');
+}
+function cnToPy(c) {
+  const ch = [...c];
+  const syl = ch.map((x, i) => {
+    if (x !== '一') return NUM_PY[x] || x;
+    const nx = ch[i + 1], pv = ch[i - 1];
+    if (!nx || nx === '十' || pv === '十' || pv === '零' || DIG.includes(nx)) return 'yī';
+    return yiBefore(NUM_PY[nx] || '');
+  });
+  // apóstrofo antes de sílaba que empieza por vocal (shí'èr) y espacio tras 万
+  return syl.map((p, i) => (i && /^[aeoāáǎàēéěèōóǒò]/.test(p) && ch[i - 1] !== '万' ? "'" : '') + p + (ch[i] === '万' && i < syl.length - 1 ? ' ' : '')).join('');
+}
+/* dinero: 8.5 → 八块五 · 29.75 → 二十九块七毛五 · 3.05 → 三块零五分 · 0.5 → 五毛 · 2 → 两块 */
+function moneyCn(x) {
+  const t = Math.round(x * 100), y = Math.floor(t / 100), j = Math.floor((t % 100) / 10), f = t % 10;
+  const D = d => DIG[d], Dp = d => NUM_PY[DIG[d]];
+  if (!t) return { zh: '零块', py: 'líng kuài' };
+  let zh = '', py = [];
+  if (y) { const yc = qtyCn(y); zh += yc + '块'; py.push(cnToPy(yc), 'kuài'); }
+  if (y && j && !f) { zh += D(j); py.push(Dp(j)); }
+  else if (j && f) { zh += D(j) + '毛' + D(f); py.push(Dp(j), 'máo', Dp(f)); }
+  else if (j) { zh += D(j) + '毛'; py.push(Dp(j), 'máo'); }
+  else if (f) { zh += (y ? '零' : '') + D(f) + '分'; py.push(...(y ? ['líng'] : []), Dp(f), 'fēn'); }
+  return { zh, py: py.join(' ') };
+}
+function zheCn(pct) { // 10 % de descuento → 九折; 15 % → 八五折
+  const paid = Math.round(100 - pct);
+  if (paid <= 0 || paid >= 100) return null;
+  const a = Math.floor(paid / 10), b = paid % 10;
+  if (!a) return null;
+  const zh = DIG[a] + (b ? DIG[b] : '');
+  return { zh: zh + '折', py: [...zh].map(c => NUM_PY[c]).join('') + ' zhé' };
+}
+const cop = n => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n);
+const yuan = n => '¥' + (Math.round(n * 100) / 100).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+
+function viewCalc() {
+  const c = S.calc;
+  render(`
+    <button class="back" data-act="go" data-href="#/regateo">← Regateo</button>
+    <h1>🧮 Calculadora de regateo</h1>
+    <p class="muted small">Precio × cantidad − descuento. Te da la frase en chino para decírsela (o mostrársela) al vendedor.</p>
+    <div class="card calc">
+      <div class="calc-grid">
+        <label>Precio por unidad (¥)<input type="number" inputmode="decimal" min="0" step="0.1" data-calc="price" value="${c.price}"></label>
+        <label>Cantidad<input type="number" inputmode="numeric" min="1" step="1" data-calc="qty" value="${c.qty}"></label>
+      </div>
+      <label>Clasificador
+        <select data-calc="cl">${CLS.map(k => `<option value="${k.zh}" ${k.zh === c.cl ? 'selected' : ''}>${k.zh} ${k.py} — ${k.es}</option>`).join('')}</select></label>
+      <div class="calc-grid">
+        <label>Descuento<input type="number" inputmode="decimal" min="0" step="0.5" data-calc="disc" value="${c.disc}"></label>
+        <label>Tipo<div class="seg" id="dtype">
+          <button class="${c.dtype === 'pct' ? 'active' : ''}" data-act="calcType" data-t="pct">%</button>
+          <button class="${c.dtype === 'unit' ? 'active' : ''}" data-act="calcType" data-t="unit">¥/unidad</button>
+          <button class="${c.dtype === 'total' ? 'active' : ''}" data-act="calcType" data-t="total">¥ total</button></div></label>
+      </div>
+      <label>Tasa de cambio (edítala con la del día)
+        <span class="calc-rate"><span>1 ¥ =</span><input type="number" inputmode="decimal" min="0" step="1" data-calc="rate" value="${c.rate}"><span>COP</span></span></label>
+    </div>
+    <div id="calc-out"></div>`);
+  app.querySelectorAll('[data-calc]').forEach(inp => inp.addEventListener('input', () => {
+    const k = inp.dataset.calc;
+    S.calc[k] = k === 'cl' ? inp.value : Math.max(0, parseFloat(inp.value) || 0);
+    save(); calcOut();
+  }));
+  calcOut();
+}
+function calcOut() {
+  const c = S.calc, out = document.getElementById('calc-out'); if (!out) return;
+  const cl = CLS.find(k => k.zh === c.cl) || CLS[0];
+  const qty = Math.max(0, Math.round(c.qty)), price = c.price;
+  const sub = price * qty;
+  let unitDisc = c.dtype === 'pct' ? price * Math.min(c.disc, 100) / 100 : c.dtype === 'unit' ? Math.min(c.disc, price) : qty ? Math.min(c.disc, sub) / qty : 0;
+  const discTotal = c.dtype === 'total' ? Math.min(c.disc, sub) : unitDisc * qty;
+  const total = Math.max(0, sub - discTotal), newUnit = qty ? total / qty : price;
+  const pct = sub ? discTotal / sub * 100 : 0;
+  if (!qty || !price) { out.innerHTML = '<div class="card center muted">Escribe un precio y una cantidad.</div>'; return; }
+  const Q = qtyCn(qty), Qp = cnToPy(Q), yi = yiBefore(cl.py);
+  const P0 = moneyCn(price), P1 = moneyCn(newUnit), T0 = moneyCn(sub), T1 = moneyCn(total), D = moneyCn(c.dtype === 'total' ? discTotal : unitDisc);
+  const ph = [];
+  ph.push({ t: 'Confirmar el precio', zh: `${Q}${cl.zh}，${P0.zh}一${cl.zh}，一共${T0.zh}，对吗？`,
+    pinyin: `${Qp} ${cl.py}, ${P0.py} ${yi} ${cl.py}, yígòng ${T0.py}, duì ma?`, es: `${qty} ${cl.es}, a ${yuan(price)} cada una: en total ${yuan(sub)}, ¿correcto?` });
+  if (discTotal > 0) {
+    const z = c.dtype === 'pct' ? zheCn(pct) : null;
+    if (z) ph.push({ t: 'Pedir el descuento', zh: `能不能打${z.zh}？`, pinyin: `Néng bu néng dǎ ${z.py}?`, es: `¿Me puede hacer un ${Math.round(pct * 10) / 10} % de descuento? (${z.zh} = pagar el ${100 - Math.round(pct)} %)` });
+    else ph.push({ t: 'Pedir el descuento', zh: c.dtype === 'total' ? `能不能便宜${D.zh}？` : `一${cl.zh}能不能便宜${D.zh}？`,
+      pinyin: c.dtype === 'total' ? `Néng bu néng piányi ${D.py}?` : `${yi === 'yí' ? 'Yí' : 'Yì'} ${cl.py} néng bu néng piányi ${D.py}?`,
+      es: c.dtype === 'total' ? `¿Puede rebajar ${yuan(discTotal)} del total?` : `¿Puede rebajar ${yuan(unitDisc)} por unidad?` });
+    ph.push({ t: 'Tu oferta', best: true, zh: `我要${Q}${cl.zh}，${P1.zh}一${cl.zh}，一共${T1.zh}，可以吗？`,
+      pinyin: `Wǒ yào ${Qp} ${cl.py}, ${P1.py} ${yi} ${cl.py}, yígòng ${T1.py}, kěyǐ ma?`, es: `Quiero ${qty} ${cl.es} a ${yuan(newUnit)} cada una, ${yuan(total)} en total. ¿Puede ser?` });
+  } else {
+    ph.push({ t: 'Cerrar el trato', best: true, zh: `好，我要${Q}${cl.zh}，一共${T0.zh}。`, pinyin: `Hǎo, wǒ yào ${Qp} ${cl.py}, yígòng ${T0.py}.`, es: `Bien, quiero ${qty} ${cl.es}, ${yuan(sub)} en total.` });
+  }
+  out.innerHTML = `
+    <div class="card calc-res">
+      <div class="calc-line"><span>Subtotal</span><b>${yuan(sub)}</b><small>${cop(sub * c.rate)}</small></div>
+      <div class="calc-line"><span>Descuento ${discTotal ? `(${Math.round(pct * 10) / 10} %)` : ''}</span><b>− ${yuan(discTotal)}</b><small>− ${cop(discTotal * c.rate)}</small></div>
+      <div class="calc-line total"><span>Total</span><b>${yuan(total)}</b><small>${cop(total * c.rate)}</small></div>
+      <div class="calc-line"><span>Por ${cl.zh} (${esc(cl.es)})</span><b>${yuan(newUnit)}</b><small>${cop(newUnit * c.rate)}</small></div>
+    </div>
+    ${ph.map(p => `<div class="card phrase ${p.best ? 'calc-best' : ''}">
+      <div class="small muted">${esc(p.t)}</div>
+      <div class="zh" style="font-size:1.35rem">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr">${esc(p.es)}</div>
+      <div class="phrase-actions"><button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}">🐢</button>
+        <button class="btn sm primary" ${showAttrs(p)}>📢 Mostrar al vendedor</button></div>
+    </div>`).join('')}
+    <p class="small muted">💡 Cuidado con 折: 九折 = pagas el 90 % (10 % de descuento). Si dudas de un número, pide 请写一下 (que lo escriba).</p>`;
+}
+
 /* ================= Vista: Regateo ================= */
 const MOODS = ['😠', '😒', '😐', '🙂', '😄'];
 function viewHaggle() {
   render(`
+    <a class="card pending-card done" href="#/calculadora" style="margin-bottom:14px"><div class="pending-num">🧮</div>
+      <div class="grow"><h3 style="margin:0">Calculadora de regateo</h3><div class="small muted">Precio × cantidad − descuento → frase en chino + pesos colombianos</div></div></a>
     <h1>🏷️ Mini juego de regateo</h1>
     <div class="card card-hero">
       <div class="vendor"><div class="face">🧔🏻</div><div>
@@ -1202,6 +1326,7 @@ const actions = {
   show: d => showToSeller({ zh: d.zh, py: d.py, es: d.es }),
   showClose: () => closeShow(),
   showRotate: () => { const ov = document.querySelector('.show-seller'); ov?.classList.toggle('rot'); fitShow(); },
+  calcType: d => { S.calc.dtype = d.t; save(); document.querySelectorAll('#dtype button').forEach(b => b.classList.toggle('active', b.dataset.t === d.t)); calcOut(); },
   hideVoiceWarn: () => { try { sessionStorage.setItem('mc.voiceWarn', '0'); } catch (e) {} voiceWarn(); },
   say: (d, el) => {
     TTS.speak(d.zh, !!d.slow, el);
