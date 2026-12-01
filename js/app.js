@@ -335,7 +335,7 @@ function scenProgress(s) {
     Math.min(1, st.quiz / 100),
     Math.min(1, Object.values(st.speak).filter(v => v >= 2).length / n)
   ];
-  if (s.dialogue) parts.push(st.role ? 1 : 0);
+  if (dlgOf(s)) parts.push(st.role ? 1 : 0);
   return Math.round(parts.reduce((a, b) => a + b, 0) / parts.length * 100);
 }
 const isLocked = s => levelInfo().level < s.minLevel;
@@ -432,7 +432,7 @@ function viewScenarios() {
         <div class="row">
           <div class="ico">${locked ? '🔒' : s.icon}</div>
           <div class="grow">
-            <div><span class="tag">${i + 1}</span><span class="tag gold">HSK ${s.hsk}</span>${s.dialogue ? '<span class="tag green">Completo</span>' : '<span class="tag">Vista previa</span>'}${locked ? `<span class="tag red">Nivel ${s.minLevel}</span>` : ''}</div>
+            <div><span class="tag">${i + 1}</span><span class="tag gold">HSK ${s.hsk}</span>${dlgOf(s) ? '<span class="tag green">Completo</span>' : '<span class="tag">Vista previa</span>'}${locked ? `<span class="tag red">Nivel ${s.minLevel}</span>` : ''}</div>
             <h3 style="margin-top:6px">${esc(s.title)}</h3>
             <div class="small muted">${esc(s.desc)}</div>
           </div>
@@ -579,18 +579,20 @@ function showSpeak() {
     </div>`;
 }
 
-/* --- Pestaña Rol (diálogo, estilo chat) --- */
+/* --- Pestaña Rol (diálogo ramificado, estilo chat; datos en js/dialogos.js) --- */
+const dlgOf = s => (C.dialogos || {})[s.id] || null;
 function tabRole(s, el) {
-  if (!s.dialogue) {
+  const dlg = dlgOf(s);
+  if (!dlg) {
     el.innerHTML = `<div class="card center"><div class="zh xxl">🚧</div><h2>Diálogo próximamente</h2>
       <p class="muted">Este módulo es una vista previa: ya puedes practicar sus frases en las pestañas Frases, Escuchar y Hablar.</p>
-      <p class="small muted">Para añadir un diálogo, edita <code>js/content.js</code> siguiendo el formato de los primeros escenarios.</p></div>`;
+      <p class="small muted">Para añadir un diálogo, edita <code>js/dialogos.js</code>.</p></div>`;
     return;
   }
-  routeState.role = { s, step: 0, log: [], points: 0, max: 0, firstTry: true, el, busy: false };
+  routeState.role = { s, dlg, cur: dlg.inicio, turns: 0, points: 0, max: 0, el, busy: false };
   el.innerHTML = `
     <div class="card flat small">
-      <div class="row between wrap"><span>🎭 Eres el comprador. Responde tocando una opción o diciéndola con el micrófono.</span>
+      <div class="row between wrap"><span>🎭 Eres el comprador. Cada respuesta cambia cómo sigue la conversación.</span>
       <div class="seg" style="min-width:250px;margin-top:6px">
         ${[['full', 'Con ayuda'], ['zh', 'Sin traducción'], ['tr', 'Reto: solo idea']].map(([k, l]) => `<button class="${S.settings.hint === k ? 'active' : ''}" data-act="hint" data-h="${k}">${l}</button>`).join('')}
       </div></div>
@@ -598,6 +600,10 @@ function tabRole(s, el) {
     <div class="chat" id="chat"></div>
     <div id="answer"></div>`;
   advanceRole();
+}
+function sayLine(line, slow) {
+  if (line.audio) { try { const a = new Audio(line.audio); a.playbackRate = slow ? 0.75 : 1; return a.play().then(() => new Promise(r => { a.onended = r; a.onerror = r; })).catch(() => TTS.speak(line.zh, slow)); } catch (e) {} }
+  return TTS.speak(line.zh, slow);
 }
 function bubbleHTML(line, who) {
   const showTr = who === 'v' ? S.settings.hint === 'full' : true;
@@ -611,28 +617,24 @@ async function advanceRole() {
   const R = routeState.role; if (!R) return;
   const chat = document.getElementById('chat'), ans = document.getElementById('answer');
   if (!chat) return;
-  const d = R.s.dialogue;
-  while (R.step < d.length && d[R.step].who === 'v') {
-    const line = d[R.step];
-    chat.insertAdjacentHTML('beforeend', `<div class="msg" id="typing"><div class="avatar">🧔🏻</div><div class="bubble typing"><i></i><i></i><i></i></div></div>`);
-    ans.innerHTML = '';
-    scrollBottom();
-    await sleep(700);
-    if (routeState.role !== R) return;
-    document.getElementById('typing')?.remove();
-    chat.insertAdjacentHTML('beforeend', bubbleHTML(line, 'v'));
-    scrollBottom();
-    R.step++;
-    if (S.settings.autoplay) await TTS.speak(line.zh);
-    if (routeState.role !== R) return;
-  }
-  if (R.step >= d.length) return finishRole();
-  R.firstTry = true;
+  const line = R.dlg.pasos[R.cur];
+  if (!line) return finishRole();
+  chat.insertAdjacentHTML('beforeend', `<div class="msg" id="typing"><div class="avatar">🧔🏻</div><div class="bubble typing"><i></i><i></i><i></i></div></div>`);
+  ans.innerHTML = '';
+  scrollBottom();
+  await sleep(700);
+  if (routeState.role !== R) return;
+  document.getElementById('typing')?.remove();
+  chat.insertAdjacentHTML('beforeend', bubbleHTML(line, 'v'));
+  scrollBottom();
+  if (S.settings.autoplay) await sayLine(line);
+  if (routeState.role !== R) return;
+  if (line.fin || !line.opciones?.length) return finishRole(line);
   showRoleOptions();
 }
 function showRoleOptions() {
-  const R = routeState.role, turn = R.s.dialogue[R.step];
-  const opts = R.opts = shuffle(turn.options);
+  const R = routeState.role, step = R.dlg.pasos[R.cur];
+  const opts = R.opts = shuffle(step.opciones);
   const h = S.settings.hint;
   document.getElementById('answer').innerHTML = `<div class="answer-panel">
     <div class="row between"><b>Tu respuesta</b>
@@ -650,23 +652,19 @@ async function chooseRole(i, heard) {
   const o = R.opts[i];
   const fbEl = document.getElementById('rolefb');
   const btn = document.querySelectorAll('#answer .opt')[i];
-  if (o.q === 'bad') {
-    btn?.classList.add('wrong');
-    R.firstTry = false;
-    fbEl.innerHTML = `<div class="feedback bad"><b>❌ Mejor no.</b> ${esc(o.fb)}${heard ? `<div class="small muted">Escuché: ${esc(heard)}</div>` : ''}<div class="small muted">Prueba otra opción.</div></div>`;
-    return;
-  }
   R.busy = true;
-  btn?.classList.add(o.q === 'best' ? 'correct' : 'ok');
-  R.max += 3;
-  R.points += o.q === 'best' ? (R.firstTry ? 3 : 2) : 1;
-  fbEl.innerHTML = `<div class="feedback ${o.q === 'best' ? 'good' : 'mid'}"><b>${o.q === 'best' ? '✅ ¡Muy bien!' : '🟠 Aceptable.'}</b> ${esc(o.fb)}</div>`;
-  await sleep(o.q === 'best' ? 900 : 1800);
+  const q = o.q || 'ok';
+  btn?.classList.add(q === 'best' ? 'correct' : q === 'ok' ? 'ok' : 'wrong');
+  R.max += 3; R.turns++;
+  R.points += q === 'best' ? 3 : q === 'ok' ? 2 : 0;
+  fbEl.innerHTML = `<div class="feedback ${q === 'best' ? 'good' : q === 'ok' ? 'mid' : 'bad'}"><b>${q === 'best' ? '✅ ¡Muy bien!' : q === 'ok' ? '🟠 Aceptable.' : '❌ Mala idea…'}</b> ${esc(o.fb || '')}${heard ? `<div class="small muted">Escuché: ${esc(heard)}</div>` : ''}</div>`;
+  await sleep(q === 'best' ? 900 : 1800);
   if (routeState.role !== R) return;
   document.getElementById('chat').insertAdjacentHTML('beforeend', bubbleHTML(o, 'me'));
   document.getElementById('answer').innerHTML = '';
-  if (S.settings.autoplay && !heard) await TTS.speak(o.zh);
-  R.step++; R.busy = false;
+  if (S.settings.autoplay && !heard) await sayLine(o);
+  if (routeState.role !== R) return;
+  R.cur = o.siguiente; R.busy = false;
   advanceRole();
 }
 async function roleMic(btn) {
@@ -688,18 +686,21 @@ async function roleMic(btn) {
     fbEl.innerHTML = `<div class="feedback">${esc(SR_ERR[err] || 'Error: ' + err)}</div>`;
   } finally { btn.classList.remove('listening'); currentRec = null; }
 }
-function finishRole() {
+function finishRole(line) {
   const R = routeState.role;
-  const pct = Math.round(R.points / R.max * 100);
+  const fin = line?.fin || 'ok';
+  const pct = R.max ? Math.round(R.points / R.max * 100) : 0;
+  const score = fin === 'bad' ? Math.min(pct, 40) : fin === 'ok' ? Math.min(pct, 80) : pct;
   const st = scenState(R.s.id);
-  const first = !st.role;
-  st.role = Math.max(st.role, pct); save();
-  addXP(first ? 20 : 8);
-  if (pct >= 80) confetti();
+  const first = !st.role && fin !== 'bad';
+  st.role = Math.max(st.role, score); save();
+  addXP(fin === 'bad' ? 3 : first ? 20 : 8);
+  if (fin === 'good') confetti();
   document.getElementById('answer').innerHTML = `<div class="card center" style="margin-top:14px">
-    <div class="zh xxl">${pct >= 80 ? '🏆' : pct >= 50 ? '👏' : '💪'}</div>
-    <h2>¡Conversación completada! ${pct}%</h2>
-    <p class="muted">${pct >= 80 ? 'Negociaste como un profesional.' : 'Bien hecho. Repite para mejorar tus respuestas.'} (+${first ? 20 : 8} XP)</p>
+    <div class="zh xxl">${fin === 'good' ? '🏆' : fin === 'ok' ? '👏' : '💪'}</div>
+    <h2>${fin === 'good' ? '¡Final excelente!' : fin === 'ok' ? 'Final aceptable' : 'Final flojo'} · ${score}%</h2>
+    <p class="muted">${esc(line?.res || '')}</p>
+    <p class="small muted">Hay varios finales: prueba otras respuestas para descubrirlos.</p>
     <div class="row" style="justify-content:center;flex-wrap:wrap">
       <button class="btn primary" data-act="go" data-href="#/escenario/${R.s.id}/rol" data-reload="1">🔁 Repetir</button>
       <button class="btn" data-act="hint" data-h="tr" data-restart="1">🔥 Modo reto</button>
@@ -1074,9 +1075,9 @@ const actions = {
   hint: d => {
     S.settings.hint = d.h; save();
     const R = routeState.role;
-    if (R && (d.restart || R.step === 0 || R.step >= R.s.dialogue.length)) return tabRole(R.s, R.el);
+    if (R && (d.restart || !R.turns || document.querySelector('#answer .card'))) return tabRole(R.s, R.el);
     document.querySelectorAll('[data-act="hint"]').forEach(b => b.classList.toggle('active', b.dataset.h === d.h));
-    if (R && !R.busy && R.s.dialogue[R.step]?.who === 'me') showRoleOptions();
+    if (R && !R.busy && R.dlg.pasos[R.cur]?.opciones && document.querySelector('#answer .answer-panel')) showRoleOptions();
   },
   roleAns: d => chooseRole(+d.i),
   roleMic: (d, el) => roleMic(el),

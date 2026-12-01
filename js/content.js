@@ -4,19 +4,15 @@
    Este archivo es SOLO datos. Para agregar contenido no hace falta tocar
    app.js: copia un bloque existente, cámbialo y guarda.
 
-   ▸ FRASE:   { zh, py, es, en, fr, note? }
+   ▸ FRASE:   { zh, pinyin, es, en, fr, note? }
        zh = caracteres chinos (es lo que lee la voz y lo que se compara
-            con tu pronunciación), py = pinyin con tonos,
+            con tu pronunciación), pinyin = pinyin con tonos,
        es/en/fr = traducciones, note = nota opcional (en español).
 
    ▸ ESCENARIO (en CONTENT.scenarios):
        { id, icon, hsk, minLevel, title, desc, tips:[...],
          phrases:[FRASE...],
-         dialogue:[ LÍNEA... ]   // opcional; sin diálogo = "vista previa"
-       }
-       LÍNEA del vendedor:  { who:'v', zh, py, es, en, fr }
-       TU TURNO:            { who:'me', options:[ OPCIÓN... ] }
-       OPCIÓN:  { zh, py, es, en, fr, q:'best'|'ok'|'bad', fb:'explicación' }
+       }   // el diálogo (pestaña Rol) va en js/dialogos.js con el mismo id
 
    ▸ MAZO DE TARJETAS (en CONTENT.decks): { id, icon, title, cards:[FRASE...] }
 
