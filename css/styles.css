@@ -471,3 +471,4 @@ body.noscroll { overflow: hidden; }
 .calc-best { border: 1px solid rgba(246,185,59,.45); }
 .pending-num:not(:empty) { font-size: 1.7rem; }
 .calc-rate { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 1rem; } .calc-rate input { flex: 1; margin-top: 0 !important; }
+.chip[hidden] { display: none; }

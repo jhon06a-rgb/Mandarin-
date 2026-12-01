@@ -500,6 +500,8 @@ function viewHome() {
       <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Regateo</h3><div class="small muted">Récord: ${S.haggle.best} pts</div></a>
       <a class="card tile" href="#/escenarios"><div class="big">🗺️</div><h3>Escenarios</h3><div class="small muted">${C.scenarios.length} módulos</div></a>
       <a class="card tile" href="#/tonos"><div class="big">🎵</div><h3>Tonos</h3><div class="small muted">mǎi / mài · sì / shí</div></a>
+      <a class="card tile" href="#/calculadora"><div class="big">🧮</div><h3>Calculadora</h3><div class="small muted">¥ → frase + pesos</div></a>
+      <a class="card tile" href="#/escribir"><div class="big">✍️</div><h3>Escribir</h3><div class="small muted">Orden de trazos</div></a>
     </div>
 
     <div class="card">
@@ -1286,6 +1288,12 @@ function viewSettings() {
       <div class="result" id="mictest"></div>
     </div>
     <div class="card">
+      <h3>📴 Sin conexión</h3>
+      <p class="small muted">La app se guarda en tu teléfono para usarla en el mercado sin internet (frases, tarjetas, tonos, calculadora y los trazos de Escribir). Para instalarla: menú del navegador → “Añadir a pantalla de inicio”.</p>
+      <div class="small" id="offline-status">Comprobando…</div>
+      <button class="btn sm" style="margin-top:10px" data-act="precache">📥 Descargar todo para usar sin conexión</button>
+    </div>
+    <div class="card">
       <h3>💾 Progreso</h3>
       <p class="small muted">Tu progreso se guarda en este navegador. Haz una copia si cambias de teléfono.</p>
       <div class="row wrap">
@@ -1307,6 +1315,7 @@ function viewSettings() {
     });
   });
   document.getElementById('pyFront').onchange = e => localSet('pyFront', e.target.checked);
+  offlineStatus(); setTimeout(offlineStatus, 3000);
   document.getElementById('importFile').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
@@ -1327,6 +1336,7 @@ const actions = {
   showClose: () => closeShow(),
   showRotate: () => { const ov = document.querySelector('.show-seller'); ov?.classList.toggle('rot'); fitShow(); },
   calcType: d => { S.calc.dtype = d.t; save(); document.querySelectorAll('#dtype button').forEach(b => b.classList.toggle('active', b.dataset.t === d.t)); calcOut(); },
+  precache: () => precache(),
   hideVoiceWarn: () => { try { sessionStorage.setItem('mc.voiceWarn', '0'); } catch (e) {} voiceWarn(); },
   say: (d, el) => {
     TTS.speak(d.zh, !!d.slow, el);
@@ -1420,9 +1430,48 @@ document.addEventListener('keydown', e => {
   if (['1', '2', '3', '4'].includes(e.key) && document.getElementById('flash').classList.contains('flipped')) grade(+e.key - 1);
 });
 
-/* ================= Arranque ================= */
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+/* ================= Sin conexión ================= */
+const SW_OK = 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost');
+async function offlineStatus() {
+  const el = document.getElementById('offline-status'); if (!el) return;
+  if (!SW_OK) { el.innerHTML = '⚠️ Disponible solo en la versión publicada (https).'; return; }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const keys = await caches.keys();
+    let app = 0, cdn = 0, lib = false;
+    for (const k of keys) {
+      const reqs = await (await caches.open(k)).keys();
+      if (k.includes('cdn')) { cdn = reqs.filter(r => r.url.includes('hanzi-writer-data')).length; lib = reqs.some(r => r.url.includes('hanzi-writer.min.js')); }
+      else app += reqs.length;
+    }
+    const total = new Set((C.escribir || []).flatMap(w => [...w.zh])).size;
+    el.innerHTML = `${reg?.active ? '✅ Modo sin conexión activo' : '⏳ Instalando…'} · app: ${app} archivos<br>
+      ${lib ? '✅' : '❌'} hanzi-writer · ${cdn >= total ? '✅' : '⏳'} trazos: ${Math.min(cdn, total)}/${total} caracteres`;
+  } catch (e) { el.textContent = 'No se pudo comprobar el estado.'; }
 }
+function precache() {
+  if (!SW_OK) return toast('Solo en la versión publicada (https).');
+  navigator.serviceWorker.ready.then(reg => {
+    toast('📥 Descargando…');
+    reg.active?.postMessage({ type: 'precache' });
+  });
+}
+function netChip() {
+  const el = document.getElementById('top-off');
+  if (el) el.hidden = navigator.onLine !== false;
+}
+window.addEventListener('online', netChip);
+window.addEventListener('offline', netChip);
+
+/* ================= Arranque ================= */
+if (SW_OK) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data?.type !== 'precached') return;
+    toast(e.data.failed ? `⚠️ ${e.data.failed} archivos no se pudieron descargar. Revisa tu conexión.` : '✅ Todo listo para usar sin conexión', 3000);
+    offlineStatus();
+  });
+}
+netChip();
 route();
 })();
