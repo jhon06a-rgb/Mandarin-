@@ -530,5 +530,46 @@ haggle: [
       { zh: '真的吗？那我买一千件！', py: 'Zhēn de ma? Nà wǒ mǎi yìqiān jiàn!', es: '¿En serio? ¡Entonces compro 1000!', en: 'Really? Then I\'ll buy 1,000!', fr: 'Vraiment ? Alors j\'en achète 1 000 !', pts: 0, fb: 'Todo vendedor dice que su calidad es la mejor. Compruébalo primero.' },
       { zh: '质量怎么样？', py: 'Zhìliàng zěnmeyàng?', es: '¿Qué tal la calidad?', en: 'How\'s the quality?', fr: 'La qualité est comment ?', pts: 1, fb: 'Te lo acaba de decir… pide verla.' }
     ]}
+],
+
+/* ------------------------------------------------------------------ */
+/*  PIZARRA: práctica de escritura                                     */
+/*  Lección: { id, title, words:[ PALABRA... ] }                       */
+/*  PALABRA: { zh, py, es, en, fr, chars:[ { c, py, n, o } ] }         */
+/*     c = carácter, py = pinyin, n = nº de trazos, o = orden de trazos */
+/* ------------------------------------------------------------------ */
+writing: [
+{
+  id: 'leccion1', title: 'Lección 1 · Negociar en Cantón',
+  words: [
+    { zh: '一', py: 'yī', es: 'uno', en: 'one', fr: 'un', chars: [
+      { c: '一', py: 'yī', n: 1, o: 'Un solo trazo horizontal (横), de izquierda a derecha, subiendo apenas al final.' } ] },
+    { zh: '二', py: 'èr', es: 'dos', en: 'two', fr: 'deux', chars: [
+      { c: '二', py: 'èr', n: 2, o: 'Dos horizontales de arriba abajo: el de arriba corto, el de abajo más largo.' } ] },
+    { zh: '三', py: 'sān', es: 'tres', en: 'three', fr: 'trois', chars: [
+      { c: '三', py: 'sān', n: 3, o: 'Tres horizontales de arriba abajo. El del medio es el más corto y el de abajo el más largo.' } ] },
+    { zh: '我', py: 'wǒ', es: 'yo', en: 'I / me', fr: 'je / moi', chars: [
+      { c: '我', py: 'wǒ', n: 7, o: '1) Diagonal corta arriba (撇), de derecha a izquierda. 2) Horizontal. 3) Vertical con gancho. 4) Trazo ascendente (提). 5) Diagonal larga con gancho hacia abajo a la derecha (斜钩). 6) Diagonal corta (撇) cruzándola. 7) Punto arriba a la derecha.' } ] },
+    { zh: '要', py: 'yào', es: 'querer / necesitar', en: 'to want', fr: 'vouloir', chars: [
+      { c: '要', py: 'yào', n: 9, o: 'Arriba 覀 (6 trazos): horizontal, vertical, horizontal-doblada (横折), dos verticales y horizontal de cierre. Abajo 女 (3): trazo en “く” (撇点), diagonal larga (撇) y horizontal larga.' } ] },
+    { zh: '这个', py: 'zhège', es: 'este / esto', en: 'this (one)', fr: 'ce / ceci', chars: [
+      { c: '这', py: 'zhè', n: 7, o: 'Primero 文 (4): punto, horizontal, diagonal izquierda (撇) y diagonal derecha (捺). Al final el radical 辶 (3): punto, trazo en zigzag (横折折撇) y la base larga ondulada (捺). ¡辶 siempre va al final!' },
+      { c: '个', py: 'gè', n: 3, o: 'Diagonal izquierda (撇), diagonal derecha (捺) formando un techo, y por último la vertical en el centro.' } ] },
+    { zh: '多少钱', py: 'duōshao qián', es: '¿cuánto cuesta?', en: 'how much (money)?', fr: 'combien ça coûte ?', chars: [
+      { c: '多', py: 'duō', n: 6, o: 'Dos 夕 iguales, uno encima del otro. Cada uno: diagonal (撇), horizontal-diagonal (横撇) y punto.' },
+      { c: '少', py: 'shǎo', n: 4, o: 'Vertical central, punto a la izquierda, punto a la derecha y, al final, la diagonal larga de abajo (撇).' },
+      { c: '钱', py: 'qián', n: 10, o: 'Izquierda 钅 “metal” (5): diagonal, tres horizontales cortas y vertical con subida (竖提). Derecha 戋 (5): dos horizontales, diagonal larga con gancho (斜钩), diagonal (撇) y punto.' } ] },
+    { zh: '太贵了', py: 'tài guì le', es: 'demasiado caro', en: 'too expensive', fr: 'trop cher', chars: [
+      { c: '太', py: 'tài', n: 4, o: 'Como 大: horizontal, diagonal izquierda (撇), diagonal derecha (捺); y al final el punto abajo, en el centro.' },
+      { c: '贵', py: 'guì', n: 9, o: 'Arriba: vertical, horizontal-doblada (横折), horizontal y vertical que la atraviesa. Luego una horizontal larga. Abajo 贝 (4): vertical, horizontal-doblada, diagonal (撇) y punto.' },
+      { c: '了', py: 'le', n: 2, o: 'Horizontal que gira en diagonal (横撇, como una “フ”) y luego vertical con gancho a la izquierda (竖钩).' } ] },
+    { zh: '便宜', py: 'piányi', es: 'barato', en: 'cheap', fr: 'bon marché', chars: [
+      { c: '便', py: 'pián', n: 9, o: 'Radical 亻 “persona” (2): diagonal y vertical. Luego 更 (7): horizontal, vertical, horizontal-doblada, dos horizontales, diagonal larga (撇) y diagonal derecha final (捺).' },
+      { c: '宜', py: 'yi', n: 8, o: 'Techo 宀 (3): punto, punto izquierdo y horizontal con gancho. Debajo 且 (5): vertical, horizontal-doblada, dos horizontales dentro y la horizontal larga de la base al final.' } ] },
+    { zh: '你好', py: 'nǐ hǎo', es: 'hola', en: 'hello', fr: 'bonjour', chars: [
+      { c: '你', py: 'nǐ', n: 7, o: 'Radical 亻 (2): diagonal y vertical. Luego 尔 (5): diagonal, horizontal con gancho, vertical con gancho, trazo a la izquierda y punto a la derecha.' },
+      { c: '好', py: 'hǎo', n: 6, o: 'Izquierda 女 (3): trazo en “く” (撇点), diagonal y horizontal ascendente. Derecha 子 (3): horizontal con gancho (横撇), vertical con gancho y horizontal larga.' } ] }
+  ]
+}
 ]
 };

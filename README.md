@@ -8,6 +8,8 @@ App web para aprender mandarín enfocado en **comprar, negociar y vender** en lo
 - Traducciones en español, inglés o francés (Ajustes).
 - 🃏 Tarjetas con repaso espaciado (números, precios, materiales, tallas, colores, comercio + tus frases guardadas con ⭐).
 - 🏷️ Mini juego de regateo.
+- ✍️ Pizarra: práctica de escritura en cuadrícula 米字格 con guía en fuente de pincel, dedo o lápiz (grosor por presión), orden de trazos y galería “Mis intentos”. Atajos: ← → palabra · B borrar · G guía · C siguiente carácter · clic derecho del lápiz = borrar · clic medio = guía.
+- 🎨 Tema oscuro, claro o automático.
 - ⚡ Reto diario (5–10 min) con racha, XP y niveles desde HSK 1.
 - Progreso guardado en el navegador (exportable). Funciona sin conexión una vez abierta (service worker).
 
@@ -16,7 +18,7 @@ App web para aprender mandarín enfocado en **comprar, negociar y vender** en lo
 - **Micrófono**: reconocimiento de voz en Chrome (Android/PC) o Safari (iPhone/iPad). Si no está disponible, la app ofrece autoevaluación.
 
 ## Añadir contenido
-Todo el contenido está en [`js/content.js`](js/content.js), documentado al inicio del archivo. Para un nuevo escenario copia un bloque de `scenarios`, cambia el `id` y escribe frases y (opcionalmente) un `dialogue`. Lo mismo para mazos (`decks`) y rondas de regateo (`haggle`). No hace falta tocar `app.js`.
+Todo el contenido está en [`js/content.js`](js/content.js), documentado al inicio del archivo. Para un nuevo escenario copia un bloque de `scenarios`, cambia el `id` y escribe frases y (opcionalmente) un `dialogue`. Lo mismo para mazos (`decks`), rondas de regateo (`haggle`) y lecciones de escritura (`writing`). No hace falta tocar `app.js`.
 
 ## Usar localmente
 Abre `index.html` en el navegador (el micrófono necesita `https`, por eso conviene usar la versión publicada en GitHub Pages).

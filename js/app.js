@@ -17,7 +17,7 @@ const LANGS = { es: 'Español', en: 'English', fr: 'Français' };
 
 /* ================= Estado / progreso ================= */
 const defaults = () => ({
-  settings: { lang: 'es', showPinyin: true, rate: 0.85, slowRate: 0.55, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10 },
+  settings: { lang: 'es', showPinyin: true, rate: 0.85, slowRate: 0.55, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10, theme: 'dark' },
   xp: 0,
   streak: { count: 0, best: 0, last: null },
   days: {},          // 'YYYY-MM-DD': { xp, daily }
@@ -78,6 +78,16 @@ function updateTop() {
   document.getElementById('top-streak').textContent = `🔥 ${streakAlive()}`;
   document.getElementById('top-xp').textContent = `⭐ ${S.xp}`;
 }
+
+/* ================= Tema claro / oscuro ================= */
+const mqLight = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
+function applyTheme() {
+  const t = S.settings.theme === 'auto' ? (mqLight?.matches ? 'light' : 'dark') : S.settings.theme;
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f6f3ee' : '#0e1014');
+}
+mqLight?.addEventListener?.('change', () => { if (S.settings.theme === 'auto') applyTheme(); });
+applyTheme();
 
 /* ================= UI helpers ================= */
 let toastT;
@@ -338,9 +348,11 @@ function route() {
   try { speechSynthesis.cancel(); } catch (e) {}
   if (currentRec) { try { currentRec.abort(); } catch (e) {} currentRec = null; }
   routeState = {};
+  window.Pizarra?.unmount();
+  app.classList.toggle('wide', view === 'pizarra');
   document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
     el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio')));
-  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings };
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra };
   (views[view] || viewHome)();
   window.scrollTo(0, 0);
   updateTop();
@@ -914,6 +926,13 @@ function showDaily() {
   }
 }
 
+/* ================= Vista: Pizarra ================= */
+function viewPizarra() {
+  const L = C.writing[0];
+  render(`<h1 class="sr-only">Pizarra · ${esc(L.title)}</h1><div id="pz-root"></div>`);
+  window.Pizarra.mount(document.getElementById('pz-root'), { esc, tr, toast, speak: (t, slow) => TTS.speak(t, slow) });
+}
+
 /* ================= Vista: Ajustes ================= */
 function viewSettings() {
   const s = S.settings;
@@ -924,6 +943,10 @@ function viewSettings() {
       <h3>Idioma de las traducciones</h3>
       <div class="seg">${Object.entries(LANGS).map(([k, l]) => `<button class="${s.lang === k ? 'active' : ''}" data-act="setLang" data-l="${k}">${l}</button>`).join('')}</div>
       <p class="small muted" style="margin-top:8px">La interfaz siempre está en español; esto cambia la traducción de las frases.</p>
+    </div>
+    <div class="card">
+      <h3>🎨 Tema</h3>
+      <div class="seg">${[['dark', '🌙 Oscuro'], ['light', '☀️ Claro'], ['auto', '⚙️ Automático']].map(([k, l]) => `<button class="${s.theme === k ? 'active' : ''}" data-act="setTheme" data-t="${k}">${l}</button>`).join('')}</div>
     </div>
     <div class="card">
       <div class="set-row"><div><b>Mostrar pinyin</b><div class="small muted">Desactívalo para entrenar la lectura de caracteres.</div></div>
@@ -984,7 +1007,7 @@ function viewSettings() {
   document.getElementById('importFile').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
-    r.onload = () => { try { const d = JSON.parse(r.result); if (!d.settings) throw 0; localStorage.setItem(KEY, JSON.stringify(d)); S = load(); toast('✅ Progreso importado'); route(); } catch (err) { toast('Archivo no válido'); } };
+    r.onload = () => { try { const d = JSON.parse(r.result); if (!d.settings) throw 0; localStorage.setItem(KEY, JSON.stringify(d)); S = load(); applyTheme(); toast('✅ Progreso importado'); route(); } catch (err) { toast('Archivo no válido'); } };
     r.readAsText(f);
   };
   if (TTS.ok && !zhv.length) setTimeout(() => { if (TTS.zhVoices().length && location.hash.includes('ajustes')) viewSettings(); }, 1200);
@@ -1063,12 +1086,13 @@ const actions = {
   haggleAns: d => answerHaggle(+d.i),
   haggleNext: () => { routeState.hg.i++; showHaggle(); },
   dailyNext: () => { routeState.daily.i++; showDaily(); },
+  setTheme: d => { S.settings.theme = d.t; save(); applyTheme(); viewSettings(); },
   setLang: d => { S.settings.lang = d.l; save(); viewSettings(); toast(`Traducciones en ${LANGS[d.l]}`); },
   export: () => {
     const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mandarin-canton-${todayStr()}.json`; a.click();
   },
-  reset: () => { if (confirm('¿Seguro que quieres borrar TODO tu progreso? No se puede deshacer.')) { S = defaults(); save(); toast('Progreso borrado'); location.hash = '#/inicio'; route(); } }
+  reset: () => { if (confirm('¿Seguro que quieres borrar TODO tu progreso? No se puede deshacer.')) { S = defaults(); save(); applyTheme(); toast('Progreso borrado'); location.hash = '#/inicio'; route(); } }
 };
 app.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
