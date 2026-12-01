@@ -529,5 +529,40 @@ writing: [
       { c: '好', pinyin: 'hǎo', n: 6, o: 'Izquierda 女: trazo en “く”, diagonal y horizontal ascendente. Derecha 子: horizontal-diagonal, vertical con gancho y horizontal larga.' } ] }
   ]
 }
+],
+
+/* ------------------------------------------------------------------ */
+/*  ESCRIBIR (vista ✍️ Escribir con hanzi-writer: animación y práctica) */
+/*  { zh, pinyin, es, g:'grupo' } — una palabra puede tener varios      */
+/*  caracteres; se practican uno tras otro.                            */
+/* ------------------------------------------------------------------ */
+escribir: [
+  { g: 'Números', zh: '一', pinyin: 'yī', es: 'uno' },
+  { g: 'Números', zh: '二', pinyin: 'èr', es: 'dos' },
+  { g: 'Números', zh: '三', pinyin: 'sān', es: 'tres' },
+  { g: 'Números', zh: '四', pinyin: 'sì', es: 'cuatro' },
+  { g: 'Números', zh: '五', pinyin: 'wǔ', es: 'cinco' },
+  { g: 'Números', zh: '六', pinyin: 'liù', es: 'seis' },
+  { g: 'Números', zh: '七', pinyin: 'qī', es: 'siete' },
+  { g: 'Números', zh: '八', pinyin: 'bā', es: 'ocho' },
+  { g: 'Números', zh: '九', pinyin: 'jiǔ', es: 'nueve' },
+  { g: 'Números', zh: '十', pinyin: 'shí', es: 'diez' },
+  { g: 'Números', zh: '百', pinyin: 'bǎi', es: 'cien' },
+  { g: 'Números', zh: '千', pinyin: 'qiān', es: 'mil' },
+  { g: 'Números', zh: '万', pinyin: 'wàn', es: 'diez mil' },
+  { g: 'Precio', zh: '多少钱', pinyin: 'duōshao qián', es: '¿cuánto cuesta?' },
+  { g: 'Precio', zh: '价', pinyin: 'jià', es: 'precio' },
+  { g: 'Precio', zh: '贵', pinyin: 'guì', es: 'caro' },
+  { g: 'Precio', zh: '便宜', pinyin: 'piányi', es: 'barato' },
+  { g: 'Producto', zh: '码', pinyin: 'mǎ', es: 'talla / código' },
+  { g: 'Producto', zh: '色', pinyin: 'sè', es: 'color' },
+  { g: 'Producto', zh: '件', pinyin: 'jiàn', es: 'pieza (clasificador de prendas)' },
+  { g: 'Producto', zh: '条', pinyin: 'tiáo', es: 'clasificador de cosas largas (pantalones)' },
+  { g: 'Básicas', zh: '好', pinyin: 'hǎo', es: 'bien / bueno' },
+  { g: 'Básicas', zh: '不', pinyin: 'bù', es: 'no' },
+  { g: 'Básicas', zh: '要', pinyin: 'yào', es: 'querer' },
+  { g: 'Básicas', zh: '我', pinyin: 'wǒ', es: 'yo' },
+  { g: 'Básicas', zh: '这个', pinyin: 'zhège', es: 'este / esto' },
+  { g: 'Básicas', zh: '你好', pinyin: 'nǐ hǎo', es: 'hola' }
 ]
 };

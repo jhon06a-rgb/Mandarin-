@@ -430,10 +430,11 @@ function route() {
   if (currentRec) { try { currentRec.abort(); } catch (e) {} currentRec = null; }
   routeState = {};
   window.Pizarra?.unmount();
+  window.Escribir?.unmount();
   app.classList.toggle('wide', view === 'pizarra');
   document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
-    el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio')));
-  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, tonos: viewTones };
+    el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio') || (view === 'pizarra' && el.dataset.nav === 'escribir') || (view === 'tonos' && el.dataset.nav === 'inicio') || (view === 'calculadora' && el.dataset.nav === 'regateo')));
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones };
   (views[view] || viewHome)();
   window.scrollTo(0, 0);
   updateTop();
@@ -1102,6 +1103,11 @@ function viewPizarra() {
   const L = C.writing[0];
   render(`<h1 class="sr-only">Pizarra · ${esc(L.title)}</h1><div id="pz-root"></div>`);
   window.Pizarra.mount(document.getElementById('pz-root'), { esc, tr, toast, speak: (t, slow) => TTS.speak(t, slow) });
+  document.getElementById('pz-root').insertAdjacentHTML('afterbegin', '<a class="back" href="#/escribir">← Escribir (orden de trazos)</a>');
+}
+function viewEscribir() {
+  render('<div id="es-root"></div>');
+  window.Escribir.mount(document.getElementById('es-root'), { esc, pyIn, toast, addXP, confetti, speak: (t, slow, btn) => TTS.speak(t, slow, btn) });
 }
 
 /* ================= Vista: Ajustes ================= */
