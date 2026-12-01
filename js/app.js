@@ -17,7 +17,7 @@ const LANGS = { es: 'Español', en: 'English', fr: 'Français' };
 
 /* ================= Estado / progreso ================= */
 const defaults = () => ({
-  settings: { lang: 'es', showPinyin: true, rate: 0.85, slowRate: 0.55, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10, theme: 'dark' },
+  settings: { lang: 'es', showPinyin: true, rate: 0.9, slowRate: 0.6, audioV: 2, voiceURI: '', hint: 'zh', autoplay: true, trip: '', newPerDay: 10, theme: 'dark' },
   xp: 0,
   streak: { count: 0, best: 0, last: null },
   days: {},          // 'YYYY-MM-DD': { xp, daily }
@@ -31,7 +31,12 @@ let S = load();
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
-    if (raw) { const d = defaults(); return { ...d, ...raw, settings: { ...d.settings, ...raw.settings }, streak: { ...d.streak, ...raw.streak }, haggle: { ...d.haggle, ...raw.haggle } }; }
+    if (raw) {
+      const d = defaults();
+      const st = { ...d, ...raw, settings: { ...d.settings, ...raw.settings }, streak: { ...d.streak, ...raw.streak }, haggle: { ...d.haggle, ...raw.haggle } };
+      if (!raw.settings?.audioV) { st.settings.rate = 0.9; st.settings.slowRate = 0.6; st.settings.audioV = 2; } // nuevas velocidades por defecto
+      return st;
+    }
   } catch (e) {}
   return defaults();
 }
@@ -118,35 +123,53 @@ const bar = (pct, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.m
 const TTS = {
   ok: 'speechSynthesis' in window,
   voices: [],
+  loaded: false,
   init() {
-    if (!this.ok) return;
-    const load = () => { this.voices = speechSynthesis.getVoices(); };
+    if (!this.ok) { setTimeout(voiceWarn, 300); return; }
+    const load = () => { this.voices = speechSynthesis.getVoices(); if (this.voices.length) this.loaded = true; voiceWarn(); };
     load();
     speechSynthesis.addEventListener?.('voiceschanged', load);
+    setTimeout(() => { this.loaded = true; load(); }, 1500); // algunos navegadores tardan en listar las voces
   },
   zhVoices() {
     return this.voices.filter(v => /^(zh|cmn)/i.test(v.lang) && !/(HK|yue|TW)/i.test(v.lang + v.name))
       .concat(this.voices.filter(v => /^(zh|cmn)/i.test(v.lang) && /(HK|yue|TW)/i.test(v.lang + v.name)));
   },
+  hasZh() { return this.ok && this.zhVoices().length > 0; },
   voice() {
     const zh = this.zhVoices();
     return zh.find(v => v.voiceURI === S.settings.voiceURI) || zh.find(v => /zh[-_]CN/i.test(v.lang)) || zh[0] || null;
   },
-  speak(text, slow = false) {
+  /* slow=false → velocidad normal (0.9 por defecto) · slow=true → lenta (0.6) */
+  speak(text, slow = false, btn) {
     if (!this.ok) { toast('Tu navegador no tiene voz (síntesis de habla).'); return Promise.resolve(); }
+    if (this.loaded && !this.hasZh() && !this.warned) { this.warned = true; toast('⚠️ No hay voz china instalada: puede sonar mal. Mira el aviso arriba.', 3500); }
+    document.querySelectorAll('.speaking').forEach(b => b.classList.remove('speaking'));
+    btn?.classList.add('speaking');
     return new Promise(res => {
+      const done = () => { btn?.classList.remove('speaking'); res(); };
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       const v = this.voice();
       if (v) u.voice = v;
       u.lang = v ? v.lang : 'zh-CN';
       u.rate = slow ? S.settings.slowRate : S.settings.rate;
-      u.onend = u.onerror = () => res();
+      u.onend = u.onerror = done;
       setTimeout(() => speechSynthesis.speak(u), 40);
-      setTimeout(res, 15000);
+      setTimeout(done, 15000);
     });
   }
 };
+const VOICE_HELP = 'Android: Ajustes → Sistema → Idioma → Texto a voz → Google → instala “Chino (China continental)”. iPhone/iPad: Ajustes → Accesibilidad → Contenido leído → Voces → Chino (China continental). Windows: Configuración → Hora e idioma → Voz → Agregar voces → Chino (simplificado). Después recarga la app.';
+function voiceWarn() {
+  const el = document.getElementById('voice-warn'); if (!el) return;
+  const hidden = (() => { try { return sessionStorage.getItem('mc.voiceWarn') === '0'; } catch (e) { return false; } })();
+  const show = !hidden && (!TTS.ok || (TTS.loaded && !TTS.hasZh()));
+  el.hidden = !show;
+  if (show) el.innerHTML = `<div class="grow"><b>🔇 ${TTS.ok ? 'No hay voz china (zh-CN) en este dispositivo' : 'Este navegador no puede leer en voz alta'}.</b>
+    <div class="small">${TTS.ok ? `El audio puede sonar con acento o no sonar. <details><summary>Cómo instalarla</summary>${VOICE_HELP}</details>` : 'Prueba con Chrome, Edge o Safari.'}</div></div>
+    <button class="icon-btn" data-act="hideVoiceWarn" aria-label="Cerrar aviso">✕</button>`;
+}
 TTS.init();
 
 /* ================= Reconocimiento de voz ================= */
@@ -984,13 +1007,13 @@ function viewSettings() {
     <div class="card">
       <h3>🔊 Voz</h3>
       ${TTS.ok ? '' : '<p class="note">Este navegador no tiene síntesis de voz.</p>'}
-      ${TTS.ok && !zhv.length ? '<p class="note">No se encontró una voz china en este dispositivo. En Android: Ajustes → Texto a voz → instala “Chino (China)” en Google TTS. En iPhone: Ajustes → Accesibilidad → Contenido leído → Voces → Chino.</p>' : ''}
+      ${TTS.ok && !zhv.length ? `<p class="note">No se encontró una voz china (zh-CN) en este dispositivo. ${VOICE_HELP}</p>` : ''}
       <div class="set-row"><b>Voz</b>
         <select data-set="voiceURI" style="max-width:60%"><option value="">Automática (zh-CN)</option>
           ${zhv.map(v => `<option value="${esc(v.voiceURI)}" ${s.voiceURI === v.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></div>
-      <div class="set-row"><div><b>Velocidad normal</b> <span class="muted small" id="rv">${s.rate}</span></div>
+      <div class="set-row"><div><b>Velocidad normal</b> <span class="muted small" id="rv">${s.rate}</span> <button class="btn sm" data-act="sayTest">▶︎ Probar</button></div>
         <input type="range" min="0.5" max="1.2" step="0.05" value="${s.rate}" data-set="rate" data-num="1"></div>
-      <div class="set-row"><div><b>Velocidad lenta 🐢</b> <span class="muted small" id="srv">${s.slowRate}</span></div>
+      <div class="set-row"><div><b>Velocidad lenta 🐢</b> <span class="muted small" id="srv">${s.slowRate}</span> <button class="btn sm" data-act="sayTest" data-slow="1">▶︎ Probar</button></div>
         <input type="range" min="0.3" max="0.8" step="0.05" value="${s.slowRate}" data-set="slowRate" data-num="1"></div>
       <div class="row wrap" style="margin-top:10px">
         <button class="btn sm" data-act="say" data-zh="老板，这个多少钱？">▶️ Probar voz</button>
@@ -1037,8 +1060,10 @@ function viewSettings() {
 /* ================= Acciones (delegación de eventos) ================= */
 const actions = {
   go: d => { if (location.hash === d.href) route(); else location.hash = d.href; },
+  sayTest: (d, el) => TTS.speak('你好！这个多少钱？', !!d.slow, el),
+  hideVoiceWarn: () => { try { sessionStorage.setItem('mc.voiceWarn', '0'); } catch (e) {} voiceWarn(); },
   say: (d, el) => {
-    TTS.speak(d.zh, !!d.slow);
+    TTS.speak(d.zh, !!d.slow, el);
     if (d.heard) {
       const [sid, i] = d.heard.split('|'); const st = scenState(sid);
       if (!st.heard.includes(+i)) { st.heard.push(+i); save(); addXP(1); }
@@ -1115,9 +1140,9 @@ const actions = {
   },
   reset: () => { if (confirm('¿Seguro que quieres borrar TODO tu progreso? No se puede deshacer.')) { S = defaults(); save(); applyTheme(); toast('Progreso borrado'); location.hash = '#/inicio'; route(); } }
 };
-app.addEventListener('click', e => {
+document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
-  if (!el || !app.contains(el)) return;
+  if (!el || !(app.contains(el) || el.closest('.overlay, .voice-warn'))) return;
   const fn = actions[el.dataset.act];
   if (fn) { e.preventDefault(); if (el.dataset.act === 'go' && el.dataset.reload) { route(); return; } fn(el.dataset, el); }
 });
