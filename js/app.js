@@ -75,6 +75,7 @@ function completeDaily() {
   return true;
 }
 function updateTop() {
+  try { const n = pendingToday().total, el = document.querySelector('[data-nav="tarjetas"]'); if (el) { let b = el.querySelector('.nav-badge'); if (!b) { b = document.createElement('b'); b.className = 'nav-badge'; el.appendChild(b); } b.textContent = n > 99 ? '99+' : n; b.hidden = !n; } } catch (e) {}
   document.getElementById('top-streak').textContent = `🔥 ${streakAlive()}`;
   document.getElementById('top-xp').textContent = `⭐ ${S.xp}`;
 }
@@ -286,39 +287,51 @@ function allDecks() {
   return decks;
 }
 const cardId = (deck, c) => deck.id + ':' + c.zh;
+/* SM-2 simplificado. Estado por tarjeta: { iv (días), ef (facilidad), reps, lapses, due (ms) }.
+   Notas: 0 Otra vez · 1 Difícil · 2 Bien · 3 Fácil. Se repasa todo lo que vence HOY. */
+const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime(); };
 function deckStats(deck) {
-  const now = Date.now(); let nw = 0, due = 0, learned = 0;
+  const eod = endOfToday(); let nw = 0, due = 0, learned = 0;
   deck.cards.forEach(c => {
     const st = S.cards[cardId(deck, c)];
-    if (!st) nw++; else { if (st.due <= now) due++; if (st.iv >= 7) learned++; }
+    if (!st) nw++; else { if (st.due <= eod) due++; if (st.iv >= 7) learned++; }
   });
   return { nw, due, learned, total: deck.cards.length };
 }
 function newLeftToday() { return Math.max(0, S.settings.newPerDay - (S.newSeen[todayStr()] || 0)); }
 function buildQueue(decks, maxNew = newLeftToday(), maxTotal = 999) {
-  const now = Date.now(), due = [], fresh = [];
+  const eod = endOfToday(), due = [], fresh = [], seen = new Set();
   decks.forEach(d => d.cards.forEach(c => {
     const id = cardId(d, c), st = S.cards[id];
-    if (!st) fresh.push({ id, c }); else if (st.due <= now) due.push({ id, c, due: st.due });
+    if (seen.has(id)) return; seen.add(id);
+    if (!st) fresh.push({ id, c }); else if (st.due <= eod) due.push({ id, c, due: st.due });
   }));
   due.sort((a, b) => a.due - b.due);
   return due.concat(fresh.slice(0, maxNew)).slice(0, maxTotal);
 }
+/* Pendientes hoy = repasos que vencen hoy + nuevas que aún tocan hoy */
+function pendingToday() {
+  const decks = allDecks();
+  const rev = buildQueue(decks, 0).length;
+  const nw = Math.min(newLeftToday(), decks.reduce((n, d) => n + deckStats(d).nw, 0));
+  return { rev, nw, total: rev + nw };
+}
 function previewIv(id, g) { const st = S.cards[id] || { iv: 0, ef: 2.5, reps: 0 }; return nextIv(st, g); }
 function nextIv(st, g) {
-  if (g === 0) return 0;
-  if (g === 1) return Math.max(1, Math.round((st.iv || 1) * 1.2));
-  if (g === 2) return st.reps === 0 ? 1 : st.reps === 1 ? 3 : Math.round(st.iv * st.ef);
-  return st.reps === 0 ? 4 : Math.round(st.iv * st.ef * 1.3);
+  if (g === 0) return 0;                                                       // Otra vez: vuelve en la sesión
+  if (g === 1) return st.reps === 0 ? 1 : Math.max(1, Math.round(st.iv * 1.2)); // Difícil
+  if (g === 2) return st.reps === 0 ? 1 : st.reps === 1 ? 3 : Math.max(st.iv + 1, Math.round(st.iv * st.ef)); // Bien
+  return st.reps === 0 ? 4 : Math.max(st.iv + 2, Math.round(st.iv * st.ef * 1.3)); // Fácil
 }
-const ivLabel = d => d === 0 ? '<1 min' : d === 1 ? '1 día' : d < 30 ? d + ' días' : Math.round(d / 30) + ' mes';
+const ivLabel = d => d === 0 ? '<1 min' : d === 1 ? '1 día' : d < 30 ? d + ' días' : d < 365 ? Math.round(d / 30) + ' mes' : Math.round(d / 365) + ' año';
 function gradeCard(id, g) {
   const isNew = !S.cards[id];
   const st = S.cards[id] || { iv: 0, ef: 2.5, reps: 0, lapses: 0, due: 0 };
   const iv = nextIv(st, g);
-  st.ef = Math.max(1.3, st.ef + [-0.2, -0.15, 0, 0.15][g]);
-  if (g === 0) { st.reps = 0; st.lapses++; st.iv = 0; st.due = Date.now() + 60000; }
-  else { st.reps++; st.iv = iv; st.due = Date.now() + iv * DAY; }
+  st.ef = Math.min(3, Math.max(1.3, st.ef + [-0.2, -0.15, 0, 0.15][g]));
+  if (g === 0) { if (st.reps) st.lapses++; st.reps = 0; st.iv = 0; st.due = Date.now() + 60000; }
+  else { st.reps++; st.iv = iv; const d = new Date(); d.setHours(4, 0, 0, 0); st.due = d.getTime() + iv * DAY; }
+  st.last = Date.now();
   S.cards[id] = st;
   if (isNew) S.newSeen[todayStr()] = (S.newSeen[todayStr()] || 0) + 1;
   save();
@@ -371,7 +384,7 @@ function viewHome() {
     const d = new Date(Date.now() - i * DAY), ds = todayStr(d);
     week.push(`<div><b class="${S.days[ds]?.daily ? 'done' : ''} ${i === 0 ? 'today' : ''}">${S.days[ds]?.daily ? '🔥' : ''}</b>${'DLMXJVS'[d.getDay()]}</div>`);
   }
-  const dueCards = buildQueue(allDecks(), 0).length;
+  const pend = pendingToday();
   const next = C.scenarios.find(s => !isLocked(s) && scenProgress(s) < 100) || C.scenarios[0];
   const all = C.scenarios.flatMap(s => s.phrases);
   const seed = [...t].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -404,9 +417,16 @@ function viewHome() {
       </a>
     </div>
 
+    <a class="card pending-card ${pend.total ? '' : 'done'}" href="#/tarjetas/todo">
+      <div class="pending-num">${pend.total}</div>
+      <div class="grow"><h3 style="margin:0">${pend.total ? 'Pendientes hoy' : '¡Al día con las tarjetas!'}</h3>
+        <div class="small muted">${pend.total ? `${pend.rev} para repasar · ${pend.nw} nuevas` : 'Vuelve mañana para el siguiente repaso'}</div></div>
+      <span class="btn sm ${pend.total ? 'primary' : ''}">${pend.total ? 'Repasar' : 'Ver'}</span>
+    </a>
+
     <div class="grid2">
       <a class="card tile" href="#/escenario/${next.id}"><div class="big">${next.icon}</div><h3>Continuar</h3><div class="small muted">${esc(next.title)}</div></a>
-      <a class="card tile" href="#/tarjetas"><div class="big">🃏</div><h3>Tarjetas</h3><div class="small muted">${dueCards} para repasar · ${newLeftToday()} nuevas hoy</div></a>
+      <a class="card tile" href="#/tarjetas"><div class="big">🃏</div><h3>Tarjetas</h3><div class="small muted">${pend.rev} repasos · ${pend.nw} nuevas</div></a>
       <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Regateo</h3><div class="small muted">Récord: ${S.haggle.best} pts</div></a>
       <a class="card tile" href="#/escenarios"><div class="big">🗺️</div><h3>Escenarios</h3><div class="small muted">${C.scenarios.length} módulos</div></a>
     </div>

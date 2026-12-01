@@ -388,3 +388,14 @@ input[type="range"] { width: 140px; accent-color: var(--red); }
   .pz-board { width: min(100%, max(200px, calc(100vh - 375px))); width: min(100%, max(200px, calc(100dvh - 375px))); }
   .pz-tools .btn { min-height: 48px; }
 }
+
+/* ===== Pendientes hoy (tarjetas) ===== */
+.pending-card { display: flex; align-items: center; gap: 14px; border: 1px solid rgba(246,185,59,.35); }
+.pending-card.done { border-color: var(--line); }
+.pending-num { min-width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center; font-size: 1.7rem; font-weight: 800;
+  background: linear-gradient(135deg, var(--gold), var(--orange)); color: #1b1300; padding: 0 8px; }
+.pending-card.done .pending-num { background: var(--card2); color: var(--green); }
+.bottomnav a { position: relative; }
+.nav-badge { position: absolute; top: 2px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--red); color: #fff; font-size: .65rem; line-height: 18px; text-align: center; }
+.nav-badge[hidden] { display: none; }
