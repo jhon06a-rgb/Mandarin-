@@ -2,9 +2,9 @@
    - Archivos de la app: red primero, caché de respaldo (así siempre ves la última versión si hay internet).
    - hanzi-writer y los trazos de cada carácter (cdn.jsdelivr.net): caché primero; se descargan al instalar.
    - Fuentes de Google: se sirven de caché y se actualizan en segundo plano. */
-const APP = 'mandarin-canton-v3';
+const APP = 'mandarin-canton-v4';
 const CDN = 'mandarin-canton-cdn-v1';   // separado: no se borra al actualizar la app
-const FILES = ['./', 'index.html', 'css/styles.css', 'js/content.js', 'js/dialogos.js', 'js/tonos.js', 'js/pizarra.js', 'js/escribir.js', 'js/app.js',
+const FILES = ['./', 'index.html', 'css/styles.css', 'js/content.js', 'js/dialogos.js', 'js/clases.js', 'js/tonos.js', 'js/grabador.js', 'js/pizarra.js', 'js/escribir.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const HW_LIB = 'https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js';
 const HW_DATA = ch => `https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0/${ch}.json`;

@@ -26,7 +26,9 @@ const defaults = () => ({
   newSeen: {},       // 'YYYY-MM-DD': n
   saved: [],         // frases guardadas (zh)
   haggle: { best: 0, games: 0 },
-  calc: { price: 80, qty: 500, cl: '件', disc: 10, dtype: 'pct', rate: 550 }
+  calc: { price: 80, qty: 500, cl: '件', disc: 10, dtype: 'pct', rate: 550 },
+  imit: {},          // zh: { n, eval, last }  (tus imitaciones)
+  clases: []         // clases creadas en la app
 });
 let S = load();
 function load() {
@@ -352,6 +354,7 @@ function allDecks() {
   const savedCards = [];
   C.scenarios.forEach(s => s.phrases.forEach(p => { if (S.saved.includes(p.zh)) savedCards.push(p); }));
   decks.push({ id: 'mis-frases', icon: '⭐', title: 'Mis frases guardadas', cards: savedCards, custom: true });
+  allClases().forEach(c => c.items.length && decks.push({ id: 'clase-' + c.id, icon: '📚', title: c.titulo, cards: c.items }));
   return decks;
 }
 const cardId = (deck, c) => deck.id + ':' + c.zh;
@@ -432,10 +435,11 @@ function route() {
   routeState = {};
   window.Pizarra?.unmount();
   window.Escribir?.unmount();
+  try { window.Grabador?.stop(); document.querySelectorAll('audio').forEach(a => a.pause()); } catch (e) {}
   app.classList.toggle('wide', view === 'pizarra');
   document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
-    el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio') || (view === 'pizarra' && el.dataset.nav === 'escribir') || (view === 'tonos' && el.dataset.nav === 'inicio') || (view === 'calculadora' && el.dataset.nav === 'regateo')));
-  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones, calculadora: viewCalc };
+    el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio') || (view === 'pizarra' && el.dataset.nav === 'escribir') || (['tonos', 'imitar', 'clases'].includes(view) && el.dataset.nav === 'inicio') || (view === 'calculadora' && el.dataset.nav === 'regateo')));
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones, calculadora: viewCalc, imitar: () => viewImitar(a), clases: () => viewClases(a, b) };
   (views[view] || viewHome)();
   window.scrollTo(0, 0);
   updateTop();
@@ -487,6 +491,9 @@ function viewHome() {
       </a>
     </div>
 
+    ${(() => { const lc = allClases()[0]; return lc ? `<div class="card pending-card done"><div class="pending-num">📚</div>
+      <div class="grow"><h3 style="margin:0">${esc(lc.titulo)}</h3><div class="small muted">${fmtDate(lc.fecha)} · ${lc.items.length} palabras</div></div>
+      <a class="btn sm primary" href="#/imitar/clase-${esc(lc.id)}">🎙️ Imitar</a></div>` : ''; })()}
     <a class="card pending-card ${pend.total ? '' : 'done'}" href="#/tarjetas/todo">
       <div class="pending-num">${pend.total}</div>
       <div class="grow"><h3 style="margin:0">${pend.total ? 'Pendientes hoy' : '¡Al día con las tarjetas!'}</h3>
@@ -499,6 +506,8 @@ function viewHome() {
       <a class="card tile" href="#/tarjetas"><div class="big">🃏</div><h3>Tarjetas</h3><div class="small muted">${pend.rev} repasos · ${pend.nw} nuevas</div></a>
       <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Regateo</h3><div class="small muted">Récord: ${S.haggle.best} pts</div></a>
       <a class="card tile" href="#/escenarios"><div class="big">🗺️</div><h3>Escenarios</h3><div class="small muted">${C.scenarios.length} módulos</div></a>
+      <a class="card tile" href="#/imitar"><div class="big">🎙️</div><h3>Imitar</h3><div class="small muted">Escucha, repite y compara tu voz</div></a>
+      <a class="card tile" href="#/clases"><div class="big">📚</div><h3>Mis clases</h3><div class="small muted">${allClases().length} clases · añade la de hoy</div></a>
       <a class="card tile" href="#/tonos"><div class="big">🎵</div><h3>Tonos</h3><div class="small muted">mǎi / mài · sì / shí</div></a>
       <a class="card tile" href="#/calculadora"><div class="big">🧮</div><h3>Calculadora</h3><div class="small muted">¥ → frase + pesos</div></a>
       <a class="card tile" href="#/escribir"><div class="big">✍️</div><h3>Escribir</h3><div class="small muted">Orden de trazos</div></a>
@@ -574,6 +583,7 @@ function tabPhrases(s, el) {
           <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Escuchar">🔊</button>
           <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Más lento">🐢</button>
           <button class="icon-btn mic" data-act="mic" data-zh="${esc(p.zh)}" data-out="res-${i}" data-key="${s.id}|${i}" title="Repetir con el micrófono">🎤</button>
+          <button class="icon-btn" data-act="imitInline" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin ?? p.py ?? '')}" data-es="${esc(tr(p))}" data-out="res-${i}" title="Imitar: escucha, repite y compara tu grabación">🎙️</button>
           ${showBtn(p)}
           <span class="small muted">${st.heard.includes(i) ? '✓ escuchada' : ''} ${st.speak[i] ? '· ' + '★'.repeat(st.speak[i]) : ''}</span>
         </div>
@@ -853,6 +863,7 @@ function cardHTML(item, rev) {
       <button class="icon-btn" data-act="say" data-zh="${esc(c.zh)}">🔊</button>
       <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(c.zh)}">🐢</button>
       <button class="icon-btn mic" data-act="mic" data-zh="${esc(c.zh)}" data-out="card-res">🎤</button>
+      <button class="icon-btn" data-act="imitInline" data-zh="${esc(c.zh)}" data-py="${esc(c.pinyin ?? c.py ?? '')}" data-es="${esc(tr(c))}" data-out="card-res" title="Imitar y escuchar tu grabación">🎙️</button>
       ${showBtn(c)}
     </div>
     <div class="result" id="card-res"></div>
@@ -889,6 +900,251 @@ function grade(g) {
   if (g === 0) R.queue.splice(Math.min(R.queue.length, 3), 0, item);
   else R.done++;
   showCard(R.container);
+}
+
+/* ================= Imitar: escucha → repite (se graba) → compara ================= */
+const G = window.Grabador;
+const imitItems = {}, imitBlobs = {};
+let imitSeq = 0;
+const EVALS = [['0', '😕', 'Repetir'], ['2', '🙂', 'Bien'], ['3', '😄', '¡Igualito!']];
+function imitBoxHTML(uid) {
+  return `<div class="imit" id="im-${uid}">
+    <div class="imit-steps"><span data-step="1">1 · 🔊 Escucha</span><span data-step="2">2 · 🎙️ Repite</span><span data-step="3">3 · 🔁 Compara</span></div>
+    <div class="imit-meter"><i></i></div>
+    <div class="imit-msg small">${G.supported ? 'La app lo dice en chino, suena un pitido y lo repites tú: se graba solo y se detiene cuando terminas.' : '⚠️ Este navegador no permite grabar audio. Prueba con Chrome o Safari actualizados (y la versión https publicada).'}</div>
+    <div class="imit-btns"><button class="btn primary" data-act="imitGo" data-uid="${uid}" ${G.supported ? '' : 'disabled'}>▶️ Empezar</button>
+      <button class="btn sm" data-act="imitModel" data-uid="${uid}">🔊 Modelo</button><button class="btn sm" data-act="imitModel" data-slow="1" data-uid="${uid}">🐢</button>
+      <span class="imit-prev" hidden><button class="btn sm" data-act="imitMine" data-uid="${uid}">▶️ Mi última grabación</button></span></div>
+  </div>`;
+}
+function imitMount(uid, item) {
+  imitItems[uid] = item;
+  G.get('rec:' + item.zh).then(b => { if (b && !imitBlobs[uid]) { imitBlobs[uid] = b; const el = document.querySelector(`#im-${uid} .imit-prev`); if (el) el.hidden = false; } }).catch(() => {});
+}
+function imitUI(uid, step, msg, btns) {
+  const box = document.getElementById('im-' + uid); if (!box) return null;
+  box.querySelectorAll('[data-step]').forEach(e => e.classList.toggle('on', +e.dataset.step === step));
+  if (msg != null) box.querySelector('.imit-msg').innerHTML = msg;
+  if (btns != null) box.querySelector('.imit-btns').innerHTML = btns;
+  return box;
+}
+const imitResultBtns = (uid, extra = '') => `<button class="btn sm" data-act="imitModel" data-uid="${uid}">🔊 Modelo</button>
+  <button class="btn sm primary" data-act="imitMine" data-uid="${uid}">▶️ Mi voz</button>
+  <button class="btn sm" data-act="imitCompare" data-uid="${uid}">🔁 Comparar</button>
+  <button class="btn sm" data-act="imitGo" data-uid="${uid}">🎙️ Otra vez</button>
+  <div class="imit-eval"><span class="small muted">¿Cómo te salió?</span>${EVALS.map(([v, e, l]) => `<button class="btn sm" data-act="imitEval" data-uid="${uid}" data-v="${v}">${e} ${l}</button>`).join('')}</div>${extra}`;
+async function imitGo(uid) {
+  const item = imitItems[uid]; if (!item || G.recording()) return;
+  const token = routeState;
+  imitUI(uid, 1, '🔊 Escucha cómo se dice…', `<button class="btn sm" disabled>🔊 Escuchando…</button>`);
+  await sayLine(item);
+  if (routeState !== token || !document.getElementById('im-' + uid)) return;
+  await sleep(250);
+  const box = imitUI(uid, 2, '🎙️ <b>¡Ahora tú!</b> Dilo en voz alta. Se detiene solo cuando terminas.', `<button class="btn sm red-btn" data-act="imitStop">⏹️ Ya terminé</button>`);
+  const meter = box?.querySelector('.imit-meter i');
+  await G.beep();
+  let r;
+  try {
+    r = await G.record({ onLevel: v => { if (meter) meter.style.width = Math.round(v * 100) + '%'; } });
+  } catch (err) {
+    const name = err?.name || err?.message;
+    imitUI(uid, 0, name === 'NotAllowedError' ? '🔒 Permite el uso del micrófono (candado de la barra de direcciones → Micrófono → Permitir) y vuelve a intentarlo.'
+      : name === 'unsupported' ? '⚠️ Este navegador no permite grabar audio.' : '⚠️ No se pudo usar el micrófono: ' + esc(name || err),
+      `<button class="btn sm" data-act="imitGo" data-uid="${uid}">🎙️ Reintentar</button>`);
+    return;
+  }
+  if (meter) meter.style.width = '0';
+  if (routeState !== token) return;
+  if (!r.spoke || r.blob.size < 1500) {
+    imitUI(uid, 2, '🤔 No te escuché. Habla más cerca del micrófono y un poco más fuerte.', `<button class="btn primary sm" data-act="imitGo" data-uid="${uid}">🎙️ Otra vez</button>`);
+    return;
+  }
+  imitBlobs[uid] = r.blob;
+  G.put('rec:' + item.zh, r.blob).catch(() => {});
+  imitUI(uid, 3, '▶️ Escucha tu grabación y compárala con el modelo.', imitResultBtns(uid));
+  await G.play(r.blob);
+}
+async function imitCompare(uid) {
+  const item = imitItems[uid], b = imitBlobs[uid]; if (!item || !b) return;
+  imitUI(uid, 3, '🔊 Modelo…');
+  await sayLine(item);
+  await sleep(400);
+  imitUI(uid, 3, '🎙️ Tú…');
+  await G.play(b);
+  imitUI(uid, 3, '¿Suena parecido? Fíjate sobre todo en los tonos.');
+}
+function imitEval(uid, v) {
+  const item = imitItems[uid]; if (!item) return;
+  const st = S.imit[item.zh] || { n: 0 };
+  st.n++; st.eval = v; st.last = todayStr();
+  S.imit[item.zh] = st; save();
+  addXP(v === 3 ? 3 : v === 2 ? 2 : 1);
+  if (routeState.im && routeState.im.uid === uid) {
+    if (v === 0) { toast('🔁 Otra vez: escucha bien el tono'); return imitGo(uid); }
+    toast(v === 3 ? '😄 ¡Muy bien!' : '🙂 Bien'); return imitNext(1);
+  }
+  imitUI(uid, 3, v === 0 ? 'Repite cuantas veces quieras. 💪' : '✅ Guardado. ¡Sigue así!');
+}
+
+/* --- Vista 🎙️ Imitar --- */
+function imitSources() {
+  const out = [];
+  allClases().forEach(c => out.push({ id: 'clase-' + c.id, icon: '📚', title: c.titulo, sub: `${fmtDate(c.fecha)} · ${c.items.length} palabras`, items: c.items }));
+  C.scenarios.forEach(s => out.push({ id: 'esc-' + s.id, icon: s.icon, title: s.title, sub: `${s.phrases.length} frases`, items: s.phrases }));
+  allDecks().filter(d => !d.id.startsWith('clase-')).forEach(d => out.push({ id: 'deck-' + d.id, icon: d.icon, title: d.title, sub: `${d.cards.length} tarjetas`, items: d.cards }));
+  return out.filter(x => x.items.length);
+}
+function viewImitar(src) {
+  const srcs = imitSources();
+  const cur = srcs.find(x => x.id === src);
+  if (!cur) {
+    render(`<h1>🎙️ Imitar</h1>
+      <p class="muted">La app dice la palabra en chino, tú la repites y se graba tu voz. Luego escuchas tu grabación al lado del modelo para corregir la pronunciación y los tonos.</p>
+      ${G.supported ? '' : '<p class="note">Este navegador no permite grabar audio: usa Chrome (Android) o Safari (iPhone) en la versión publicada.</p>'}
+      ${srcs.map(x => `<a class="card row src-row" href="#/imitar/${x.id}"><div class="big">${x.icon}</div><div class="grow"><h3 style="margin:0">${esc(x.title)}</h3><div class="small muted">${esc(x.sub)}</div></div><span>›</span></a>`).join('')}`);
+    return;
+  }
+  const order = localGet('imitShuffle') ? shuffle(cur.items) : cur.items.slice();
+  routeState.im = { src: cur, items: order, i: 0, uid: null };
+  render(`<button class="back" data-act="go" data-href="#/imitar">← Imitar</button>
+    <h2>${cur.icon} ${esc(cur.title)}</h2>
+    <div id="imbox"></div>`);
+  imitShow();
+}
+function imitShow() {
+  const R = routeState.im, box = document.getElementById('imbox'); if (!R || !box) return;
+  if (R.i >= R.items.length) {
+    confetti();
+    box.innerHTML = `<div class="card center"><div class="zh xxl">🎉</div><h2>¡Terminaste!</h2><p class="muted">Imitaste ${R.items.length} ${R.items.length === 1 ? 'palabra' : 'palabras'}. Repetir a diario es lo que más mejora el acento.</p>
+      <div class="row" style="justify-content:center"><button class="btn primary" data-act="imitRestart">🔁 Otra vuelta</button><a class="btn" href="#/imitar">Elegir otra lista</a></div></div>`;
+    return;
+  }
+  const it = R.items[R.i], uid = 'm' + (++imitSeq), st = S.imit[it.zh];
+  R.uid = uid;
+  box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${R.i + 1} de ${R.items.length}${st ? ` · ya la imitaste ${st.n}× ${EVALS.find(e => +e[0] === st.eval)?.[1] || ''}` : ''}</div>${bar(R.i / R.items.length * 100)}
+    <div class="card center imit-card">
+      <div class="zh xxl">${esc(it.zh)}</div>${pyHTML(it)}<div class="tr">${esc(tr(it))}</div>
+      <div class="row" style="justify-content:center;margin-top:8px">${showBtn(it)}</div>
+    </div>
+    ${imitBoxHTML(uid)}
+    <div class="row between" style="margin-top:12px"><button class="btn sm" data-act="imitPrev">← Anterior</button>
+      <label class="row small muted">Orden aleatorio <span class="switch"><input type="checkbox" id="imShuf" ${localGet('imitShuffle') ? 'checked' : ''}><span></span></span></label>
+      <button class="btn sm" data-act="imitSkip">Saltar →</button></div>`;
+  imitMount(uid, it);
+  document.getElementById('imShuf').onchange = e => { localSet('imitShuffle', e.target.checked); toast(e.target.checked ? 'Orden aleatorio (desde la próxima vuelta)' : 'Orden de la lista'); };
+}
+function imitNext(d) {
+  const R = routeState.im; if (!R) return;
+  G.stop(); try { speechSynthesis.cancel(); } catch (e) {}
+  R.i = Math.max(0, R.i + d); imitShow();
+}
+
+/* ================= 📚 Mis clases ================= */
+const fmtDate = d => { try { return new Date(d + 'T12:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }); } catch (e) { return d; } };
+function allClases() {
+  return (C.clases || []).map(c => ({ ...c, fixed: true })).concat(S.clases || [])
+    .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || String(b.id).localeCompare(String(a.id)));
+}
+const HAS_CJK = /[㐀-鿿]/, HAS_TONE = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/i;
+/* Una línea por palabra: 汉字 | pinyin | español (también sirve tabulador, " - " o " = "). */
+function parseClase(text) {
+  const items = [];
+  text.split(/\r?\n/).forEach(line => {
+    line = line.replace(/^\s*(\d+[.)]|[-•*])\s*/, '').trim();
+    if (!line || !HAS_CJK.test(line)) return;
+    let parts = line.split(/\s*[|\t;]\s*|\s+[-–—=:]\s+/).map(x => x.trim()).filter(Boolean);
+    if (parts.length === 1) { // "你好 nǐ hǎo hola" sin separadores
+      const m = line.match(/^([㐀-鿿，。！？、,.!?…\s]+?)\s+(.*)$/);
+      if (m) {
+        const words = m[2].split(/\s+/), need = (m[1].match(/[\u3400-\u9fff]/g) || []).length;
+        const syl = w => (window.Tonos ? Tonos.split(w).filter(t => t.tone).length : 1);
+        let k = 0, n = 0;
+        // toma palabras con tono y, si faltan sílabas para cubrir los caracteres, también las de tono neutro (le, de, ma…)
+        while (k < words.length && (HAS_TONE.test(words[k]) || (n && n < need && /^[a-zü]+[,.?!]?$/i.test(words[k])))) { n += syl(words[k]); k++; }
+        parts = [m[1], words.slice(0, k).join(' '), words.slice(k).join(' ')];
+      }
+    }
+    const zh = parts.find(x => HAS_CJK.test(x)) || '';
+    const rest = parts.filter(x => x !== zh);
+    const pinyin = rest.find(x => HAS_TONE.test(x)) || (rest.length >= 2 && /^[a-zü' ]+$/i.test(rest[0]) ? rest[0] : '');
+    const es = rest.filter(x => x !== pinyin).join(' / ');
+    if (zh) items.push({ zh, pinyin, es });
+  });
+  return items;
+}
+async function claseAudioURL(c) {
+  if (c.audio) return c.audio;
+  if (!c.hasAudio) return null;
+  try { const b = await G.get('clase:' + c.id); return b ? URL.createObjectURL(b) : null; } catch (e) { return null; }
+}
+function viewClases(a, b) {
+  if (a === 'nueva' || a === 'editar') return viewClaseForm(a === 'editar' ? allClases().find(c => String(c.id) === b) : null);
+  if (a) return viewClase(allClases().find(c => String(c.id) === a));
+  const list = allClases();
+  render(`<h1>📚 Mis clases</h1>
+    <p class="muted">Después de cada clase (por ejemplo con Práctica AI) añade aquí las palabras nuevas y, si quieres, el audio de la clase. Pasan a tus tarjetas de repaso y al modo 🎙️ Imitar.</p>
+    <a class="btn primary block" href="#/clases/nueva" style="margin-bottom:14px">➕ Nueva clase</a>
+    ${list.length ? list.map(c => `<a class="card row src-row" href="#/clases/${esc(c.id)}"><div class="big">📚</div>
+      <div class="grow"><h3 style="margin:0">${esc(c.titulo)}</h3><div class="small muted">${fmtDate(c.fecha)} · ${c.items.length} palabras${c.hasAudio || c.audio ? ' · 🎧 audio' : ''}</div></div><span>›</span></a>`).join('')
+      : '<div class="card center muted">Aún no tienes clases. Toca ➕ Nueva clase.</div>'}`);
+}
+function viewClaseForm(c) {
+  const ed = !!c && !c.fixed;
+  render(`<button class="back" data-act="go" data-href="${ed ? '#/clases/' + esc(c.id) : '#/clases'}">← ${ed ? 'Clase' : 'Mis clases'}</button>
+    <h1>${ed ? '✏️ Editar clase' : '➕ Nueva clase'}</h1>
+    <div class="card calc">
+      <div><label>Fecha<input type="date" id="cl-fecha" value="${esc(c?.fecha || todayStr())}"></label>
+        <label>Título<input type="text" id="cl-tit" placeholder="Clase 1: saludos" value="${esc(c?.titulo || '')}"></label></div>
+      <label>Palabras y frases (una por línea)
+        <textarea id="cl-txt" rows="9" placeholder="你好 | nǐ hǎo | hola&#10;多少钱 | duōshao qián | ¿cuánto cuesta?&#10;太贵了 | tài guì le | muy caro">${esc((c?.items || []).map(i => [i.zh, i.pinyin, i.es].filter(Boolean).join(' | ')).join('\n'))}</textarea></label>
+      <div class="small muted" style="margin:-4px 0 10px">Formato: <b>汉字 | pinyin | español</b>. El pinyin y el español son opcionales. Puedes copiar y pegar la lista desde Práctica AI o tus notas.</div>
+      <label>Audio de la clase (opcional)<input type="file" id="cl-audio" accept="audio/*,video/*"></label>
+      <div class="small muted" style="margin:-4px 0 10px">${c?.hasAudio ? 'Ya tiene audio; elige otro archivo solo si quieres reemplazarlo. ' : ''}Se guarda solo en este teléfono.</div>
+      <div id="cl-prev" class="small"></div>
+      <button class="btn primary block" data-act="claseSave" data-id="${ed ? esc(c.id) : ''}" style="margin-top:10px">💾 Guardar clase</button>
+    </div>`);
+  const txt = document.getElementById('cl-txt'), prev = document.getElementById('cl-prev');
+  const upd = () => { const it = parseClase(txt.value); prev.innerHTML = it.length ? `✅ ${it.length} ${it.length === 1 ? 'palabra reconocida' : 'palabras reconocidas'}: ${it.slice(0, 6).map(i => `<span class="tag">${esc(i.zh)}</span>`).join(' ')}${it.length > 6 ? '…' : ''}` : '<span class="muted">Escribe al menos una línea con caracteres chinos.</span>'; };
+  txt.addEventListener('input', upd); upd();
+}
+async function claseSave(id) {
+  const items = parseClase(document.getElementById('cl-txt').value);
+  if (!items.length) return toast('Añade al menos una palabra en chino');
+  const file = document.getElementById('cl-audio').files[0];
+  let c = id ? S.clases.find(x => String(x.id) === id) : null;
+  if (!c) { c = { id: 'c' + Date.now().toString(36) }; S.clases.push(c); }
+  c.fecha = document.getElementById('cl-fecha').value || todayStr();
+  c.titulo = document.getElementById('cl-tit').value.trim() || 'Clase del ' + fmtDate(c.fecha);
+  c.items = items;
+  if (file) {
+    try { await G.put('clase:' + c.id, file); c.hasAudio = true; }
+    catch (e) { toast('⚠️ No se pudo guardar el audio (¿falta espacio?)'); }
+  }
+  save(); addXP(5, '✅ Clase guardada');
+  location.hash = '#/clases/' + c.id;
+}
+async function viewClase(c) {
+  if (!c) return viewClases();
+  const token = routeState;
+  render(`<button class="back" data-act="go" data-href="#/clases">← Mis clases</button>
+    <h1 style="margin-bottom:2px">📚 ${esc(c.titulo)}</h1><div class="small muted" style="margin-bottom:12px">${fmtDate(c.fecha)} · ${c.items.length} palabras</div>
+    ${c.notas ? `<div class="card flat small">${esc(c.notas)}</div>` : ''}
+    <div id="cl-audio-box"></div>
+    <div class="grid2" style="margin-bottom:14px">
+      <a class="btn primary" href="#/imitar/clase-${esc(c.id)}">🎙️ Imitar</a>
+      <a class="btn" href="#/tarjetas/clase-${esc(c.id)}">🃏 Tarjetas</a>
+    </div>
+    ${c.items.map((p, i) => `<div class="card phrase">
+      <div class="zh">${esc(p.zh)}</div>${p.pinyin ? pyHTML(p) : ''}<div class="tr">${esc(p.es || '')}</div>
+      <div class="phrase-actions"><button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}">🐢</button>
+        <button class="icon-btn mic" data-act="imitInline" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin || '')}" data-es="${esc(p.es || '')}" data-out="clr-${i}" title="Imitar: escucha, repite y compara">🎙️</button>${showBtn(p)}</div>
+      <div class="result" id="clr-${i}"></div></div>`).join('')}
+    ${c.fixed ? '' : `<div class="row" style="justify-content:center;margin-top:10px"><a class="btn sm" href="#/clases/editar/${esc(c.id)}">✏️ Editar</a><button class="btn sm" data-act="claseDel" data-id="${esc(c.id)}">🗑️ Borrar</button></div>`}`);
+  const url = await claseAudioURL(c);
+  if (routeState !== token || !url) return;
+  document.getElementById('cl-audio-box').innerHTML = `<div class="card"><h3>🎧 Audio de la clase</h3>
+    <audio id="cl-player" controls preload="metadata" src="${esc(url)}" style="width:100%"></audio>
+    <div class="seg" style="margin-top:8px">${[0.75, 1, 1.25].map(r => `<button class="${r === 1 ? 'active' : ''}" data-act="clRate" data-r="${r}">${r}×</button>`).join('')}</div></div>`;
 }
 
 /* ================= Vista: Tonos ================= */
@@ -1337,6 +1593,26 @@ const actions = {
   showRotate: () => { const ov = document.querySelector('.show-seller'); ov?.classList.toggle('rot'); fitShow(); },
   calcType: d => { S.calc.dtype = d.t; save(); document.querySelectorAll('#dtype button').forEach(b => b.classList.toggle('active', b.dataset.t === d.t)); calcOut(); },
   precache: () => precache(),
+  imitGo: d => imitGo(d.uid),
+  imitStop: () => G.stop(),
+  imitModel: d => imitItems[d.uid] && sayLine(imitItems[d.uid], !!d.slow),
+  imitMine: d => imitBlobs[d.uid] ? G.play(imitBlobs[d.uid]) : toast('Aún no hay grabación'),
+  imitCompare: d => imitCompare(d.uid),
+  imitEval: d => imitEval(d.uid, +d.v),
+  imitSkip: () => imitNext(1),
+  imitPrev: () => imitNext(-1),
+  imitRestart: () => { const R = routeState.im; R.i = 0; if (localGet('imitShuffle')) R.items = shuffle(R.items); imitShow(); },
+  imitInline: d => {
+    const out = document.getElementById(d.out); if (!out) return;
+    if (out.querySelector('.imit')) { out.innerHTML = ''; return; }
+    const uid = 'i' + (++imitSeq);
+    out.innerHTML = imitBoxHTML(uid);
+    imitMount(uid, { zh: d.zh, pinyin: d.py, es: d.es });
+    if (G.supported) imitGo(uid);
+  },
+  claseSave: d => claseSave(d.id),
+  claseDel: d => { if (!confirm('¿Borrar esta clase? Sus tarjetas también se quitan.')) return; S.clases = S.clases.filter(c => String(c.id) !== d.id); save(); G.del('clase:' + d.id).catch(() => {}); location.hash = '#/clases'; },
+  clRate: d => { const a = document.getElementById('cl-player'); if (a) a.playbackRate = +d.r; document.querySelectorAll('[data-act="clRate"]').forEach(b => b.classList.toggle('active', b.dataset.r === d.r)); },
   hideVoiceWarn: () => { try { sessionStorage.setItem('mc.voiceWarn', '0'); } catch (e) {} voiceWarn(); },
   say: (d, el) => {
     TTS.speak(d.zh, !!d.slow, el);
