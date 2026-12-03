@@ -12,6 +12,8 @@ App web para aprender mandarín enfocado en **comprar, negociar y vender** en lo
 - 📢 **Mostrar al vendedor**: la frase a pantalla completa en hanzi gigante + pinyin + español.
 - ✍️ **Escribir**: orden de trazos con [hanzi-writer](https://hanziwriter.org) sobre cuadrícula 米字格, animación y modo práctica (números 一…万, 多少钱, 价, 贵, 便宜, 码, 色, 件, 条, 好, 不, 要, 我, 这个, 你好). Pizarra libre con lápiz/dedo.
 - 🧮 **Calculadora de regateo**: precio × cantidad − descuento (%, ¥/unidad o ¥ total) → frases en chino listas para decir o mostrar, y conversión ¥ → pesos colombianos con tasa editable.
+- 🛍️ **Mercado**: buscador de frases (español, pinyin sin tonos o 汉字), frases rápidas para mostrar en grande, calculadora y juego de regateo.
+- 🏠 **Inicio** con “Tu plan de hoy” (reto, tarjetas pendientes, imitar y clase del día).
 - 🏷️ Mini juego de regateo, ⚡ reto diario con racha y XP, tema claro/oscuro.
 - 📴 **Sin conexión**: el service worker guarda la app, hanzi-writer y los trazos. Instálala con “Añadir a pantalla de inicio”.
 - Progreso guardado en el navegador (`localStorage`, exportable).

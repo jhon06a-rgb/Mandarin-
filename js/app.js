@@ -272,7 +272,7 @@ async function runMic(btn) {
   const out = document.getElementById(btn.dataset.out);
   if (currentRec) { try { currentRec.stop(); } catch (e) {} return; }
   if (!SR) { out.innerHTML = selfEvalHTML(btn); return; }
-  btn.classList.add('listening'); const old = btn.textContent; btn.textContent = '👂';
+  btn.classList.add('listening'); const ico = btn.querySelector('span') || btn, old = ico.textContent; ico.textContent = '👂';
   out.innerHTML = '<div class="score-box muted small">Escuchando… di la frase en chino</div>';
   try {
     const alts = await recognize();
@@ -286,7 +286,7 @@ async function runMic(btn) {
   } catch (err) {
     out.innerHTML = `<div class="score-box small">${esc(SR_ERR[err] || 'Error: ' + err)}</div>` + (err === 'unsupported' || err === 'service-not-allowed' ? selfEvalHTML(btn) : '');
   } finally {
-    btn.classList.remove('listening'); btn.textContent = old; currentRec = null;
+    btn.classList.remove('listening'); ico.textContent = old; currentRec = null;
   }
 }
 function selfEvalHTML(btn) {
@@ -311,6 +311,8 @@ const hooks = {};
 
 /* ================= Mostrar al vendedor (pantalla completa) ================= */
 const showAttrs = p => `data-act="show" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin ?? p.py ?? '')}" data-es="${esc(p.es ?? tr(p))}"`;
+/* Barra de acciones con etiqueta: [['say', '🔊', 'Oír', attrs], …] */
+const actBar = items => `<div class="acts" style="--n:${items.length}">${items.map(([icon, label, attrs, cls = '']) => `<button class="act ${cls}" ${attrs} aria-label="${label}"><span>${icon}</span>${label}</button>`).join('')}</div>`;
 const showBtn = (p, cls = 'icon-btn') => `<button class="${cls}" ${showAttrs(p)} title="Mostrar al vendedor">📢</button>`;
 function showToSeller({ zh, py, es: sp }) {
   closeShow();
@@ -439,9 +441,9 @@ function route() {
   window.Escribir?.unmount();
   try { window.Grabador?.stop(); document.querySelectorAll('audio').forEach(a => a.pause()); } catch (e) {}
   app.classList.toggle('wide', view === 'pizarra');
-  document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active',
-    el.dataset.nav === view || (view === 'escenario' && el.dataset.nav === 'escenarios') || (view === 'reto' && el.dataset.nav === 'inicio') || (view === 'pizarra' && el.dataset.nav === 'escribir') || (['tonos', 'imitar', 'clases'].includes(view) && el.dataset.nav === 'inicio') || (view === 'calculadora' && el.dataset.nav === 'regateo')));
-  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones, calculadora: viewCalc, imitar: () => viewImitar(a), clases: () => viewClases(a, b) };
+  const NAV = { escenario: 'escenarios', reto: 'inicio', tonos: 'inicio', pizarra: 'escribir', imitar: 'clases', regateo: 'mercado', calculadora: 'mercado' };
+  document.querySelectorAll('.bottomnav a').forEach(el => el.classList.toggle('active', el.dataset.nav === (NAV[view] || view)));
+  const views = { inicio: viewHome, escenarios: viewScenarios, escenario: () => viewScenario(a, b || 'frases'), tarjetas: () => viewCards(a), regateo: viewHaggle, reto: viewDaily, ajustes: viewSettings, pizarra: viewPizarra, escribir: viewEscribir, tonos: viewTones, calculadora: viewCalc, imitar: () => viewImitar(a), clases: () => viewClases(a, b), mercado: viewMercado };
   (views[view] || viewHome)();
   window.scrollTo(0, 0);
   updateTop();
@@ -470,54 +472,47 @@ function viewHome() {
     const dd = dayDiff(t, S.settings.trip);
     trip = dd > 0 ? `<span class="tag gold">✈️ Faltan ${dd} días para Cantón</span>` : dd === 0 ? `<span class="tag gold">✈️ ¡Hoy viajas a Cantón! 一路顺风！</span>` : '';
   }
+  const lc = allClases()[0];
+  const imitToday = Object.values(S.imit).filter(x => x.last === t).length;
+  const claseHoy = lc && lc.fecha === t;
+  const step = (done, icon, title, sub, href, cta) => `<a class="plan-row ${done ? 'done' : ''}" href="${href}">
+      <span class="plan-check">${done ? '✓' : icon}</span>
+      <span class="grow"><b>${title}</b><span class="small muted">${sub}</span></span>
+      <span class="plan-cta">${done ? 'Hecho' : cta} ›</span></a>`;
   render(`
     <div class="card card-hero">
       <div class="row between wrap">
-        <span class="level-badge">Nivel ${L.level} · ${esc(L.cur.hsk)}</span>${trip}
+        <span class="level-badge">Nivel ${L.level} · ${esc(L.cur.hsk)}</span>${trip || `<span class="small muted">🔥 ${streak} ${streak === 1 ? 'día' : 'días'} · récord ${S.streak.best}</span>`}
       </div>
       <h1 style="margin-top:10px">${esc(L.cur.name)}</h1>
       ${bar(L.pct)}
-      <p class="small muted" style="margin-top:6px">${S.xp} XP ${L.next ? `· ${L.next.xp - S.xp} XP para “${esc(L.next.name)}”` : '· ¡nivel máximo!'}</p>
-    </div>
-
-    <div class="card">
-      <div class="row between">
-        <div><div class="streak-big">🔥 ${streak}</div><div class="muted small">días de racha · récord ${S.streak.best}</div></div>
-        <div style="text-align:right">
-          ${doneToday ? '<span class="tag green">✅ Reto de hoy hecho</span>' : '<span class="tag red">Reto pendiente</span>'}
-        </div>
-      </div>
+      <p class="small muted" style="margin:6px 0 0">${S.xp} XP ${L.next ? `· faltan ${L.next.xp - S.xp} para “${esc(L.next.name)}”` : '· ¡nivel máximo!'}</p>
       <div class="week">${week.join('')}</div>
-      <a class="btn ${doneToday ? '' : 'primary'} block" style="margin-top:14px" href="#/reto">
-        ${doneToday ? '🔁 Practicar otro reto' : '⚡ Empezar el reto diario · ~7 min'}
-      </a>
     </div>
 
-    ${(() => { const lc = allClases()[0]; return lc ? `<div class="card pending-card done"><div class="pending-num">📚</div>
-      <div class="grow"><h3 style="margin:0">${esc(lc.titulo)}</h3><div class="small muted">${fmtDate(lc.fecha)} · ${lc.items.length} palabras</div></div>
-      <a class="btn sm primary" href="#/imitar/clase-${esc(lc.id)}">🎙️ Imitar</a></div>` : ''; })()}
-    <a class="card pending-card ${pend.total ? '' : 'done'}" href="#/tarjetas/todo">
-      <div class="pending-num">${pend.total}</div>
-      <div class="grow"><h3 style="margin:0">${pend.total ? 'Pendientes hoy' : '¡Al día con las tarjetas!'}</h3>
-        <div class="small muted">${pend.total ? `${pend.rev} para repasar · ${pend.nw} nuevas` : 'Vuelve mañana para el siguiente repaso'}</div></div>
-      <span class="btn sm ${pend.total ? 'primary' : ''}">${pend.total ? 'Repasar' : 'Ver'}</span>
-    </a>
+    <h3 class="sec">Tu plan de hoy</h3>
+    <div class="card plan">
+      ${step(doneToday, '⚡', 'Reto diario', doneToday ? `Racha: 🔥 ${streak}` : 'Unos 7 minutos · mantiene la racha', '#/reto', 'Empezar')}
+      ${step(!pend.total, '🃏', pend.total ? `${pend.total} tarjetas pendientes` : 'Tarjetas al día', pend.total ? `${pend.rev} de repaso · ${pend.nw} nuevas` : 'Vuelve mañana para el siguiente repaso', '#/tarjetas/todo', 'Repasar')}
+      ${lc ? step(imitToday >= Math.min(5, lc.items.length), '🎙️', `Imitar: ${esc(lc.titulo)}`, imitToday ? `Hoy llevas ${imitToday} ${imitToday === 1 ? 'palabra imitada' : 'palabras imitadas'}` : `${fmtDate(lc.fecha)} · ${lc.items.length} palabras · graba tu voz y compárala`, '#/imitar/clase-' + esc(lc.id), 'Imitar')
+        : step(false, '🎙️', 'Imita y escucha tu voz', 'La app lo dice, tú lo repites y comparas', '#/imitar', 'Probar')}
+      ${step(claseHoy, '📚', claseHoy ? 'Clase de hoy guardada' : 'Añade tu clase de hoy', claseHoy ? `${lc.items.length} palabras` : 'Pega las palabras nuevas de tu clase', claseHoy ? '#/clases/' + esc(lc.id) : '#/clases/nueva', 'Añadir')}
+    </div>
 
-    <div class="grid2">
-      <a class="card tile" href="#/escenario/${next.id}"><div class="big">${next.icon}</div><h3>Continuar</h3><div class="small muted">${esc(next.title)}</div></a>
-      <a class="card tile" href="#/tarjetas"><div class="big">🃏</div><h3>Tarjetas</h3><div class="small muted">${pend.rev} repasos · ${pend.nw} nuevas</div></a>
-      <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Regateo</h3><div class="small muted">Récord: ${S.haggle.best} pts</div></a>
-      <a class="card tile" href="#/escenarios"><div class="big">🗺️</div><h3>Escenarios</h3><div class="small muted">${C.scenarios.length} módulos</div></a>
-      <a class="card tile" href="#/imitar"><div class="big">🎙️</div><h3>Imitar</h3><div class="small muted">Escucha, repite y compara tu voz</div></a>
-      <a class="card tile" href="#/clases"><div class="big">📚</div><h3>Mis clases</h3><div class="small muted">${allClases().length} clases · añade la de hoy</div></a>
-      <a class="card tile" href="#/tonos"><div class="big">🎵</div><h3>Tonos</h3><div class="small muted">mǎi / mài · sì / shí</div></a>
-      <a class="card tile" href="#/calculadora"><div class="big">🧮</div><h3>Calculadora</h3><div class="small muted">¥ → frase + pesos</div></a>
-      <a class="card tile" href="#/escribir"><div class="big">✍️</div><h3>Escribir</h3><div class="small muted">Orden de trazos</div></a>
+    <h3 class="sec">Sigue aprendiendo</h3>
+    <a class="card row src-row" href="#/escenario/${next.id}"><div class="big">${next.icon}</div>
+      <div class="grow"><h3 style="margin:0">${esc(next.title)}</h3><div class="small muted">${scenProgress(next)}% completado · HSK ${next.hsk}</div>
+        <div style="margin-top:6px">${bar(scenProgress(next), 'green')}</div></div><span>›</span></a>
+
+    <div class="quick">
+      ${[['#/imitar', '🎙️', 'Imitar'], ['#/tonos', '🎵', 'Tonos'], ['#/escribir', '✍️', 'Escribir'], ['#/escenarios', '🗺️', 'Escenarios'],
+         ['#/mercado', '🛍️', 'Mercado'], ['#/calculadora', '🧮', 'Calculadora'], ['#/regateo', '🏷️', 'Regateo'], ['#/clases', '📚', 'Clases']]
+        .map(([h, i, l]) => `<a href="${h}"><span>${i}</span>${l}</a>`).join('')}
     </div>
 
     <div class="card">
       <div class="row between"><h3>💬 Frase del día</h3>
-        <div class="row"><button class="icon-btn" data-act="say" data-zh="${esc(pod.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(pod.zh)}">🐢</button>${showBtn(pod)}</div></div>
+        <div class="row"><button class="icon-btn" data-act="say" data-zh="${esc(pod.zh)}" aria-label="Escuchar">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(pod.zh)}" aria-label="Escuchar lento">🐢</button>${showBtn(pod)}</div></div>
       <div class="zh xl">${esc(pod.zh)}</div>${pyHTML(pod)}<div class="tr">${esc(tr(pod))}</div>
     </div>
   `);
@@ -581,14 +576,14 @@ function tabPhrases(s, el) {
           <button class="icon-btn ${S.saved.includes(p.zh) ? 'on' : ''}" data-act="saveCard" data-zh="${esc(p.zh)}" title="Guardar en mis tarjetas" aria-label="Guardar en mis tarjetas">${S.saved.includes(p.zh) ? '★' : '☆'}</button>
         </div>
         ${p.note ? `<div class="note">${esc(p.note)}</div>` : ''}
-        <div class="phrase-actions">
-          <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Escuchar">🔊</button>
-          <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}" title="Más lento">🐢</button>
-          <button class="icon-btn mic" data-act="mic" data-zh="${esc(p.zh)}" data-out="res-${i}" data-key="${s.id}|${i}" title="Repetir con el micrófono">🎤</button>
-          <button class="icon-btn" data-act="imitInline" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin ?? p.py ?? '')}" data-es="${esc(tr(p))}" data-out="res-${i}" title="Imitar: escucha, repite y compara tu grabación">🎙️</button>
-          ${showBtn(p)}
-          <span class="small muted">${st.heard.includes(i) ? '✓ escuchada' : ''} ${st.speak[i] ? '· ' + '★'.repeat(st.speak[i]) : ''}</span>
-        </div>
+        ${actBar([
+          ['🔊', 'Oír', `data-act="say" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}"`],
+          ['🐢', 'Lento', `data-act="say" data-slow="1" data-zh="${esc(p.zh)}" data-heard="${s.id}|${i}"`],
+          ['🎙️', 'Grabarme', `data-act="imitInline" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin ?? p.py ?? '')}" data-es="${esc(tr(p))}" data-out="res-${i}"`, 'hot'],
+          ['🎯', 'Puntuar', `data-act="mic" data-zh="${esc(p.zh)}" data-out="res-${i}" data-key="${s.id}|${i}"`],
+          ['📢', 'Mostrar', showAttrs(p)]
+        ])}
+        <div class="small muted ph-status">${st.heard.includes(i) ? '✓ escuchada' : ''} ${st.speak[i] ? '· pronunciación ' + '★'.repeat(st.speak[i]) : ''} ${S.imit[p.zh] ? '· 🎙️ ' + S.imit[p.zh].n + '×' : ''}</div>
         <div class="result" id="res-${i}"></div>
       </div>`).join('')}`;
   const cb = el.querySelector('#hideTr');
@@ -912,7 +907,7 @@ let imitSeq = 0;
 const EVALS = [['0', '😕', 'Repetir'], ['2', '🙂', 'Bien'], ['3', '😄', '¡Igualito!']];
 function imitBoxHTML(uid) {
   return `<div class="imit" id="im-${uid}">
-    <div class="imit-steps"><span data-step="1">1 · 🔊 Escucha</span><span data-step="2">2 · 🎙️ Repite</span><span data-step="3">3 · 🔁 Compara</span></div>
+    <div class="imit-steps"><span data-step="1">🔊 Escucha</span><span data-step="2">🎙️ Repite</span><span data-step="3">🔁 Compara</span></div>
     <div class="imit-meter"><i></i></div>
     <div class="imit-msg small">${G.supported ? 'La app lo dice en chino, suena un pitido y lo repites tú: se graba solo y se detiene cuando terminas.' : '⚠️ Este navegador no permite grabar audio. Prueba con Chrome o Safari actualizados (y la versión https publicada).'}</div>
     <div class="imit-btns"><button class="btn primary" data-act="imitGo" data-uid="${uid}" ${G.supported ? '' : 'disabled'}>▶️ Empezar</button>
@@ -1087,7 +1082,10 @@ function viewClases(a, b) {
   const list = allClases();
   render(`<h1>📚 Mis clases</h1>
     <p class="muted">Después de cada clase (por ejemplo con Práctica AI) añade aquí las palabras nuevas y, si quieres, el audio de la clase. Pasan a tus tarjetas de repaso y al modo 🎙️ Imitar.</p>
-    <a class="btn primary block" href="#/clases/nueva" style="margin-bottom:14px">➕ Nueva clase</a>
+    <div class="grid2" style="margin-bottom:14px">
+      <a class="btn primary" href="#/clases/nueva">➕ Nueva clase</a>
+      <a class="btn" href="#/imitar">🎙️ Imitar</a>
+    </div>
     ${list.length ? list.map(c => `<a class="card row src-row" href="#/clases/${esc(c.id)}"><div class="big">📚</div>
       <div class="grow"><h3 style="margin:0">${esc(c.titulo)}</h3><div class="small muted">${fmtDate(c.fecha)} · ${c.items.length} palabras${c.hasAudio || c.audio ? ' · 🎧 audio' : ''}</div></div><span>›</span></a>`).join('')
       : '<div class="card center muted">Aún no tienes clases. Toca ➕ Nueva clase.</div>'}`);
@@ -1140,8 +1138,13 @@ async function viewClase(c) {
     </div>
     ${c.items.map((p, i) => `<div class="card phrase">
       <div class="zh">${esc(p.zh)}</div>${p.pinyin ? pyHTML(p) : ''}<div class="tr">${esc(p.es || '')}</div>
-      <div class="phrase-actions"><button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}">🔊</button><button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}">🐢</button>
-        <button class="icon-btn mic" data-act="imitInline" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin || '')}" data-es="${esc(p.es || '')}" data-out="clr-${i}" title="Imitar: escucha, repite y compara">🎙️</button>${showBtn(p)}</div>
+      ${actBar([
+        ['🔊', 'Oír', `data-act="say" data-zh="${esc(p.zh)}"`],
+        ['🐢', 'Lento', `data-act="say" data-slow="1" data-zh="${esc(p.zh)}"`],
+        ['🎙️', 'Grabarme', `data-act="imitInline" data-zh="${esc(p.zh)}" data-py="${esc(p.pinyin || '')}" data-es="${esc(p.es || '')}" data-out="clr-${i}"`, 'hot'],
+        ['🎯', 'Puntuar', `data-act="mic" data-zh="${esc(p.zh)}" data-out="clr-${i}"`],
+        ['📢', 'Mostrar', showAttrs(p)]
+      ])}
       <div class="result" id="clr-${i}"></div></div>`).join('')}
     ${c.fixed ? '' : `<div class="row" style="justify-content:center;margin-top:10px"><a class="btn sm" href="#/clases/editar/${esc(c.id)}">✏️ Editar</a><button class="btn sm" data-act="claseDel" data-id="${esc(c.id)}">🗑️ Borrar</button></div>`}`);
   const url = await claseAudioURL(c);
@@ -1281,7 +1284,7 @@ const yuan = n => '¥' + (Math.round(n * 100) / 100).toLocaleString('es-CO', { m
 function viewCalc() {
   const c = S.calc;
   render(`
-    <button class="back" data-act="go" data-href="#/regateo">← Regateo</button>
+    <button class="back" data-act="go" data-href="#/mercado">← Mercado</button>
     <h1>🧮 Calculadora de regateo</h1>
     <p class="muted small">Precio × cantidad − descuento. Te da la frase en chino para decírsela (o mostrársela) al vendedor.</p>
     <div class="card calc">
@@ -1351,12 +1354,74 @@ function calcOut() {
     <p class="small muted">💡 Cuidado con 折: 九折 = pagas el 90 % (10 % de descuento). Si dudas de un número, pide 请写一下 (que lo escriba).</p>`;
 }
 
+/* ================= Vista: Mercado (frases rápidas + buscador + herramientas) ================= */
+const SOS = [
+  { zh: '这个多少钱？', pinyin: 'Zhège duōshao qián?', es: '¿Cuánto cuesta esto?' },
+  { zh: '太贵了！', pinyin: 'Tài guì le!', es: '¡Muy caro!' },
+  { zh: '便宜一点吧。', pinyin: 'Piányi yìdiǎn ba.', es: 'Un poco más barato, por favor.' },
+  { zh: '请写一下。', pinyin: 'Qǐng xiě yíxià.', es: 'Escríbalo, por favor.' },
+  { zh: '我要这个。', pinyin: 'Wǒ yào zhège.', es: 'Quiero este.' },
+  { zh: '不要，谢谢。', pinyin: 'Bú yào, xièxie.', es: 'No, gracias.' },
+  { zh: '有别的颜色吗？', pinyin: 'Yǒu bié de yánsè ma?', es: '¿Hay otros colores?' },
+  { zh: '有大一点的吗？', pinyin: 'Yǒu dà yìdiǎn de ma?', es: '¿Hay una talla más grande?' },
+  { zh: '起订量是多少？', pinyin: 'Qǐdìngliàng shì duōshao?', es: '¿Cuál es el pedido mínimo?' },
+  { zh: '可以用支付宝吗？', pinyin: 'Kěyǐ yòng Zhīfùbǎo ma?', es: '¿Puedo pagar con Alipay?' },
+  { zh: '可以加微信吗？', pinyin: 'Kěyǐ jiā Wēixìn ma?', es: '¿Puedo agregarle en WeChat?' },
+  { zh: '我听不懂，请说慢一点。', pinyin: 'Wǒ tīng bu dǒng, qǐng shuō màn yìdiǎn.', es: 'No entiendo, hable más despacio.' },
+  { zh: '洗手间在哪里？', pinyin: 'Xǐshǒujiān zài nǎlǐ?', es: '¿Dónde está el baño?' },
+  { zh: '我再看看。', pinyin: 'Wǒ zài kànkan.', es: 'Voy a mirar un poco más.' }
+];
+const fold = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+let searchIdx = null, searchKey = '';
+function buildSearch() {
+  const key = S.settings.lang + '|' + (S.clases || []).length + '|' + (S.clases || []).reduce((n, c) => n + c.items.length, 0);
+  if (searchIdx && key === searchKey) return searchIdx;
+  const seen = new Set(), out = [];
+  const add = (p, src) => { if (!p?.zh || seen.has(p.zh)) return; seen.add(p.zh); out.push({ p, src, k: fold(tr(p) || p.es) + ' | ' + fold(p.pinyin ?? p.py).replace(/ /g, '') + ' | ' + fold(p.pinyin ?? p.py) + ' | ' + p.zh }); };
+  SOS.forEach(p => add(p, 'Frases rápidas'));
+  allClases().forEach(c => c.items.forEach(p => add(p, c.titulo)));
+  C.scenarios.forEach(sc => sc.phrases.forEach(p => add(p, sc.title)));
+  C.decks.forEach(d => d.cards.forEach(p => add(p, d.title)));
+  searchKey = key;
+  return (searchIdx = out);
+}
+function phraseRow(p, src) {
+  return `<div class="card phrase find-row"><div class="row between" style="align-items:flex-start;gap:8px">
+      <div class="grow" ${showAttrs(p)} role="button"><div class="zh">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr">${esc(tr(p) || p.es || '')}</div>${src ? `<div class="small muted">${esc(src)}</div>` : ''}</div>
+      <div class="find-btns"><button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}" aria-label="Escuchar">🔊</button><button class="icon-btn" ${showAttrs(p)} aria-label="Mostrar al vendedor">📢</button></div>
+    </div></div>`;
+}
+function viewMercado() {
+  render(`
+    <h1>🛍️ En el mercado</h1>
+    <div class="find"><span>🔎</span><input type="search" id="find" placeholder="Buscar: barato, duoshao, 颜色…" autocomplete="off" enterkeyhint="search"></div>
+    <div id="find-out"></div>
+    <div id="mk-rest">
+      <div class="grid2" style="margin-bottom:14px">
+        <a class="card tile" href="#/calculadora"><div class="big">🧮</div><h3>Calculadora</h3><div class="small muted">Precio × cantidad − descuento → frase y pesos</div></a>
+        <a class="card tile" href="#/regateo"><div class="big">🏷️</div><h3>Juego de regateo</h3><div class="small muted">Récord: ${S.haggle.best}/15</div></a>
+      </div>
+      <h3 class="sec">Frases rápidas · toca para mostrarla en grande</h3>
+      <div class="sos">${SOS.map(p => `<div class="sos-item"><button class="sos-main" ${showAttrs(p)}><span class="zh">${esc(p.zh)}</span><span class="small muted">${esc(p.es)}</span></button>
+        <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}" aria-label="Escuchar">🔊</button></div>`).join('')}</div>
+    </div>`);
+  const inp = document.getElementById('find'), out = document.getElementById('find-out'), rest = document.getElementById('mk-rest');
+  inp.addEventListener('input', () => {
+    const q = fold(inp.value), raw = inp.value.trim();
+    rest.hidden = !!raw;
+    if (!raw) { out.innerHTML = ''; return; }
+    const words = q.split(' ').filter(Boolean);
+    const hits = buildSearch().filter(x => (HAS_CJK.test(raw) && x.p.zh.includes(raw)) || (words.length && words.every(w => x.k.includes(w)))).slice(0, 30);
+    out.innerHTML = hits.length ? hits.map(x => phraseRow(x.p, x.src)).join('')
+      : `<div class="card center muted">No encontré “${esc(raw)}”. Prueba con otra palabra en español o en pinyin sin tonos.</div>`;
+  });
+}
+
 /* ================= Vista: Regateo ================= */
 const MOODS = ['😠', '😒', '😐', '🙂', '😄'];
 function viewHaggle() {
   render(`
-    <a class="card pending-card done" href="#/calculadora" style="margin-bottom:14px"><div class="pending-num">🧮</div>
-      <div class="grow"><h3 style="margin:0">Calculadora de regateo</h3><div class="small muted">Precio × cantidad − descuento → frase en chino + pesos colombianos</div></div></a>
+    <button class="back" data-act="go" data-href="#/mercado">← Mercado</button>
     <h1>🏷️ Mini juego de regateo</h1>
     <div class="card card-hero">
       <div class="vendor"><div class="face">🧔🏻</div><div>
@@ -1421,8 +1486,11 @@ function viewDaily() {
   const unlocked = C.scenarios.filter(s => !isLocked(s));
   const pool = unlocked.flatMap(s => s.phrases.map((p, i) => ({ p, s, i })));
   const cards = buildQueue(allDecks(), Math.max(4, newLeftToday()), 4);
-  const listen = pick(pool, 3);
-  const speak = pick(pool, 2);
+  // palabras de tus 3 clases más recientes (con traducción) entran en el reto
+  const clasePool = allClases().slice(0, 3).flatMap(c => c.items.filter(p => p.es).map(p => ({ p, s: null, i: -1 })));
+  const fromClase = pick(clasePool, 2);
+  const listen = fromClase.slice(0, 1).concat(pick(pool, 3)).slice(0, 3);
+  const speak = fromClase.slice(1, 2).concat(pick(pool, 2)).slice(0, 2);
   const steps = [
     { type: 'intro' },
     { type: 'cards', items: cards },
@@ -1431,7 +1499,7 @@ function viewDaily() {
     { type: 'haggle' },
     { type: 'done' }
   ];
-  routeState.daily = { steps, i: 0, score: 0, pool: pool.map(x => x.p) };
+  routeState.daily = { steps, i: 0, score: 0, pool: pool.map(x => x.p), conClase: fromClase.length > 0 };
   render(`<button class="back" data-act="go" data-href="#/inicio">← Inicio</button>
     <div class="row between"><h1 style="margin:0">⚡ Reto diario</h1><span class="small muted" id="dstep"></span></div>
     <div id="dbar" style="margin:10px 0 14px"></div><div id="dbox"></div>`);
@@ -1445,6 +1513,7 @@ function showDaily() {
   if (st.type === 'intro') {
     box.innerHTML = `<div class="card center"><div class="zh xxl">🎯</div><h2>5–10 minutos para mantener la racha</h2>
       <p class="muted">🃏 4 tarjetas · 👂 3 de escucha · 🎤 2 de pronunciación · 🏷️ 2 rondas de regateo</p>
+      ${D.conClase ? '<p class="small">📚 Incluye palabras de tus últimas clases.</p>' : ''}
       <p class="small muted">Racha actual: 🔥 ${streakAlive()} ${S.days[todayStr()]?.daily ? '· (hoy ya lo completaste: este es extra)' : ''}</p>
       ${nextBtn('¡Vamos!')}</div>`;
   } else if (st.type === 'cards') {
@@ -1464,7 +1533,7 @@ function showDaily() {
       <div class="zh xl">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr">${esc(tr(p))}</div>
       <div class="row" style="justify-content:center;gap:16px;margin-top:14px">
         <button class="icon-btn" data-act="say" data-zh="${esc(p.zh)}">🔊</button>
-        <button class="icon-btn mic big" data-act="mic" data-zh="${esc(p.zh)}" data-out="dres" data-key="${st.x.s.id}|${st.x.i}">🎤</button>
+        <button class="icon-btn mic big" data-act="mic" data-zh="${esc(p.zh)}" data-out="dres" ${st.x.s ? `data-key="${st.x.s.id}|${st.x.i}"` : ''}>🎤</button>
         <button class="icon-btn" data-act="say" data-slow="1" data-zh="${esc(p.zh)}">🐢</button></div>
       <div class="result" id="dres" style="text-align:left"></div>
       ${nextBtn()}</div>`;

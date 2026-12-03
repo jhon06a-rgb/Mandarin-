@@ -488,3 +488,43 @@ body.noscroll { overflow: hidden; }
 .src-row { align-items: center; gap: 12px; margin-bottom: 10px; } .src-row .big { font-size: 1.8rem; }
 .calc textarea { display: block; width: 100%; margin-top: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px; font: inherit; font-family: var(--zh), system-ui, sans-serif; resize: vertical; }
 .imit-card .zh.xxl { font-size: clamp(2.2rem, 12vw, 3.4rem); }
+
+/* ===== Rediseño: plan de hoy, accesos, acciones con etiqueta, Mercado ===== */
+.sec { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 2px 8px; font-weight: 700; }
+.card-hero .week { margin-top: 12px; }
+.plan { padding: 4px 14px; }
+.plan-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.plan-row:last-child { border-bottom: 0; }
+.plan-row .grow { display: flex; flex-direction: column; min-width: 0; }
+.plan-row b { font-size: .98rem; line-height: 1.25; }
+.plan-check { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--card2); border: 1px solid var(--line); font-size: 1.15rem; flex: none; }
+.plan-row.done .plan-check { background: rgba(47,209,139,.16); border-color: rgba(47,209,139,.5); color: var(--green); font-weight: 800; }
+.plan-row.done b { color: var(--muted); font-weight: 600; }
+.plan-cta { font-size: .82rem; font-weight: 700; color: var(--gold); white-space: nowrap; }
+.plan-row.done .plan-cta { color: var(--muted); font-weight: 500; }
+:root[data-theme="light"] .plan-cta { color: #a05a00; }
+.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
+.quick a { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 2px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); font-size: .72rem; font-weight: 600; color: var(--muted); text-align: center; }
+.quick a span { font-size: 1.45rem; line-height: 1.1; }
+.quick a:active { transform: scale(.96); }
+.acts { display: grid; grid-template-columns: repeat(var(--n, 5), 1fr); gap: 5px; margin-top: 12px; }
+.act { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 5px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line); cursor: pointer; font-size: .64rem; font-weight: 600; color: var(--muted); min-width: 0; }
+.act span { font-size: 1.15rem; line-height: 1.2; }
+.act.hot { border-color: rgba(239,74,82,.55); color: var(--text); }
+.act.listening { background: var(--green); color: #032; }
+.act:active { transform: scale(.95); }
+.ph-status { margin-top: 6px; min-height: 0; } .ph-status:empty { display: none; }
+.icon-btn[data-act="saveCard"] { font-size: 1.3rem; color: var(--muted); } .icon-btn[data-act="saveCard"].on { color: #000; }
+.find { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px; margin-bottom: 14px; }
+.find input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 1.05rem; padding: 10px 0; }
+.find:focus-within { border-color: var(--gold); }
+.find-btns { display: flex; flex-direction: column; gap: 6px; }
+.find-row .grow { cursor: pointer; min-width: 0; }
+.sos { display: grid; gap: 8px; }
+.sos-item { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 10px 6px 14px; }
+.sos-main { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 4px 0; cursor: pointer; display: flex; flex-direction: column; }
+.sos-main .zh { font-size: 1.25rem; }
+#mk-rest[hidden] { display: none; }
+a.chip { cursor: pointer; }
+.brand { min-width: 0; } .brand-txt { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 400px) { .brand-txt { display: none; } }
