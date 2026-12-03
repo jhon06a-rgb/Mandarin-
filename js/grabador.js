@@ -29,6 +29,8 @@ const del = k => tx('readwrite', s => s.delete(k));
 /* ---------- Pitido corto antes de grabar ---------- */
 let actx = null;
 function ctx() { return actx ||= new (window.AudioContext || window.webkitAudioContext)(); }
+/* Llamar dentro de un toque del usuario: en iPhone el audio solo se activa así. */
+function unlock() { try { const c = ctx(); if (c.state !== 'running') c.resume?.(); } catch (e) {} }
 function beep(freq = 880, ms = 140) {
   try {
     const c = ctx(); c.resume?.();
@@ -57,10 +59,13 @@ async function record({ maxMs = 8000, silenceMs = 1100, waitMs = 5000, onLevel }
 
   let raf = 0, an = null, src = null;
   try {
-    const c = ctx(); await c.resume?.();
-    src = c.createMediaStreamSource(stream);
-    an = c.createAnalyser(); an.fftSize = 1024;
-    src.connect(an);
+    const c = ctx();
+    if (c.state !== 'running') await Promise.race([c.resume?.(), new Promise(r => setTimeout(r, 400))]);
+    if (c.state === 'running') {           // sin audio activo no hay medidor: se graba igual y se para con el botón
+      src = c.createMediaStreamSource(stream);
+      an = c.createAnalyser(); an.fftSize = 1024;
+      src.connect(an);
+    }
   } catch (e) { an = null; }
 
   return new Promise((resolve, reject) => {
@@ -77,7 +82,7 @@ async function record({ maxMs = 8000, silenceMs = 1100, waitMs = 5000, onLevel }
       try { src?.disconnect(); } catch (e) {}
       current = null;
       const blob = new Blob(chunks, { type: mr.mimeType || mimeType || 'audio/webm' });
-      resolve({ blob, ms: Math.round(performance.now() - t0), spoke: spoke || !an });
+      resolve({ blob, ms: Math.round(performance.now() - t0), spoke: spoke || !an, auto: !!an });
     };
     mr.onerror = e => { finish(); current = null; reject(e.error || e); };
     current = { stop: finish };
@@ -114,5 +119,5 @@ function play(src, rate = 1) {
   });
 }
 
-return { supported, record, stop, recording, play, beep, put, get, del };
+return { supported, record, stop, recording, play, beep, unlock, put, get, del };
 })();

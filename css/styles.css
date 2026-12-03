@@ -259,11 +259,11 @@ input[type="range"] { width: 140px; accent-color: var(--red); }
 
 /* ---------- Toast ---------- */
 .toast {
-  position: fixed; left: 50%; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 18px); transform: translateX(-50%) translateY(20px);
-  background: #fff; color: #111; padding: 10px 16px; border-radius: 14px; font-weight: 600; opacity: 0; pointer-events: none;
-  transition: .25s; z-index: 50; max-width: 90vw; text-align: center; box-shadow: var(--shadow);
+  position: fixed; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 18px); transform: translateY(20px);
+  background: #fff; color: #111; padding: 10px 16px; border-radius: 14px; font-weight: 600; font-size: .92rem; opacity: 0; pointer-events: none;
+  transition: .25s; z-index: 1100; max-width: 420px; text-align: center; box-shadow: var(--shadow);
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.show { opacity: 1; transform: translateY(0); }
 
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
 .confetti i { position: absolute; top: -20px; width: 10px; height: 14px; border-radius: 2px; animation: fall 1.6s ease-in forwards; }
@@ -405,8 +405,8 @@ input[type="range"] { width: 140px; accent-color: var(--red); }
   background: rgba(246,185,59,.14); border: 1px solid rgba(246,185,59,.45); width: calc(100% - 32px); }
 .voice-warn[hidden] { display: none; }
 .voice-warn .small { margin-top: 4px; opacity: .9; }
-.speaking { outline: 2px solid var(--gold); outline-offset: 2px; animation: pulse 1s ease-in-out infinite; }
-@keyframes pulse { 50% { transform: scale(1.07); } }
+.speaking { outline: 2px solid var(--gold); outline-offset: 2px; animation: throb 1s ease-in-out infinite; }
+@keyframes throb { 50% { transform: scale(1.07); } }
 .voice-warn summary { cursor: pointer; font-weight: 600; color: var(--gold); margin-top: 2px; }
 
 /* ===== Tonos ===== */
@@ -484,7 +484,7 @@ body.noscroll { overflow: hidden; }
 .imit-msg { min-height: 2.4em; }
 .imit-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 .imit-eval { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
-.red-btn { background: linear-gradient(135deg, var(--red), var(--red2)); color: #fff; border-color: transparent; animation: pulse 1s ease-in-out infinite; }
+.red-btn { background: linear-gradient(135deg, var(--red), var(--red2)); color: #fff; border-color: transparent; animation: throb 1s ease-in-out infinite; }
 .src-row { align-items: center; gap: 12px; margin-bottom: 10px; } .src-row .big { font-size: 1.8rem; }
 .calc textarea { display: block; width: 100%; margin-top: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px; font: inherit; font-family: var(--zh), system-ui, sans-serif; resize: vertical; }
 .imit-card .zh.xxl { font-size: clamp(2.2rem, 12vw, 3.4rem); }

@@ -142,6 +142,8 @@ const TTS = {
       .concat(this.voices.filter(v => /^(zh|cmn)/i.test(v.lang) && /(HK|yue|TW)/i.test(v.lang + v.name)));
   },
   hasZh() { return this.ok && this.zhVoices().length > 0; },
+  /* Solo es seguro avisar si el dispositivo lista voces y ninguna es china (algunos Android no listan nada y aun así hablan chino). */
+  noZh() { return this.ok && this.loaded && this.voices.length > 0 && !this.hasZh(); },
   voice() {
     const zh = this.zhVoices();
     return zh.find(v => v.voiceURI === S.settings.voiceURI) || zh.find(v => /zh[-_]CN/i.test(v.lang)) || zh[0] || null;
@@ -149,7 +151,7 @@ const TTS = {
   /* slow=false → velocidad normal (0.9 por defecto) · slow=true → lenta (0.6) */
   speak(text, slow = false, btn) {
     if (!this.ok) { toast('Tu navegador no tiene voz (síntesis de habla).'); return Promise.resolve(); }
-    if (this.loaded && !this.hasZh() && !this.warned) { this.warned = true; toast('⚠️ No hay voz china instalada: puede sonar mal. Instrucciones en Ajustes → Voz.', 3500); }
+    if (this.noZh() && !localGet('voiceToast')) { localSet('voiceToast', 1); toast('⚠️ Sin voz china: puede sonar raro (Ajustes → Voz)', 3000); }
     document.querySelectorAll('.speaking').forEach(b => b.classList.remove('speaking'));
     btn?.classList.add('speaking');
     return new Promise(res => {
@@ -170,7 +172,7 @@ const VOICE_HELP = 'Android: Ajustes → Sistema → Idioma → Texto a voz → 
 function voiceWarn() {
   const el = document.getElementById('voice-warn'); if (!el) return;
   const hidden = (() => { try { return sessionStorage.getItem('mc.voiceWarn') === '0'; } catch (e) { return false; } })();
-  const show = !hidden && (!TTS.ok || (TTS.loaded && !TTS.hasZh()));
+  const show = !hidden && (!TTS.ok || TTS.noZh());
   el.hidden = !show;
   if (show) el.innerHTML = `<div class="grow"><b>🔇 ${TTS.ok ? 'No hay voz china (zh-CN) en este dispositivo' : 'Este navegador no puede leer en voz alta'}.</b>
     <div class="small">${TTS.ok ? `El audio puede sonar con acento o no sonar. <details><summary>Cómo instalarla</summary>${VOICE_HELP}</details>` : 'Prueba con Chrome, Edge o Safari.'}</div></div>
@@ -576,7 +578,7 @@ function tabPhrases(s, el) {
       <div class="card phrase" id="ph-${i}">
         <div class="row between" style="align-items:flex-start">
           <div class="grow"><div class="zh">${esc(p.zh)}</div>${pyHTML(p)}<div class="tr trline">${esc(tr(p))}</div></div>
-          <button class="icon-btn ${S.saved.includes(p.zh) ? 'on' : ''}" data-act="saveCard" data-zh="${esc(p.zh)}" title="Guardar en mis tarjetas">⭐</button>
+          <button class="icon-btn ${S.saved.includes(p.zh) ? 'on' : ''}" data-act="saveCard" data-zh="${esc(p.zh)}" title="Guardar en mis tarjetas" aria-label="Guardar en mis tarjetas">${S.saved.includes(p.zh) ? '★' : '☆'}</button>
         </div>
         ${p.note ? `<div class="note">${esc(p.note)}</div>` : ''}
         <div class="phrase-actions">
@@ -854,6 +856,7 @@ function startCards(deckId) {
 }
 function cardHTML(item, rev) {
   const c = item.c;
+  if (!tr(c)) rev = false; // sin traducción no hay modo inverso
   const front = rev ? `<div class="zh" style="font-family:inherit;font-size:1.6rem">${esc(tr(c))}</div><div class="small muted" style="margin-top:10px">¿Cómo se dice en chino?</div>`
     : `<div class="zh xxl">${esc(c.zh)}</div>${S.settings.showPinyin && localGet('pyFront') ? `<div class="py">${pyIn(c)}</div>` : ''}<div class="small muted" style="margin-top:10px">Toca para ver la respuesta</div>`;
   const back = `<div class="zh xxl">${esc(c.zh)}</div><div class="py" style="font-size:1.2rem">${pyIn(c)}</div><div class="tr" style="font-size:1.15rem">${esc(tr(c))}</div>`;
@@ -935,6 +938,7 @@ const imitResultBtns = (uid, extra = '') => `<button class="btn sm" data-act="im
   <div class="imit-eval"><span class="small muted">¿Cómo te salió?</span>${EVALS.map(([v, e, l]) => `<button class="btn sm" data-act="imitEval" data-uid="${uid}" data-v="${v}">${e} ${l}</button>`).join('')}</div>${extra}`;
 async function imitGo(uid) {
   const item = imitItems[uid]; if (!item || G.recording()) return;
+  G.unlock();
   const token = routeState;
   imitUI(uid, 1, '🔊 Escucha cómo se dice…', `<button class="btn sm" disabled>🔊 Escuchando…</button>`);
   await sayLine(item);
@@ -1524,13 +1528,14 @@ function viewSettings() {
     <div class="card">
       <h3>🔊 Voz</h3>
       ${TTS.ok ? '' : '<p class="note">Este navegador no tiene síntesis de voz.</p>'}
-      ${TTS.ok && !zhv.length ? `<p class="note">No se encontró una voz china (zh-CN) en este dispositivo. ${VOICE_HELP}</p>` : ''}
+      ${TTS.noZh() ? `<p class="note">No se encontró una voz china (zh-CN) en este dispositivo. ${VOICE_HELP}</p>` : ''}
+      ${TTS.ok && !TTS.voices.length ? `<p class="note">Tu navegador no muestra la lista de voces. Toca “Probar voz”: si suena en chino, todo está bien. Si no, instala la voz. <details><summary>Cómo instalarla</summary>${VOICE_HELP}</details></p>` : ''}
       <div class="set-row"><b>Voz</b>
         <select data-set="voiceURI" style="max-width:60%"><option value="">Automática (zh-CN)</option>
           ${zhv.map(v => `<option value="${esc(v.voiceURI)}" ${s.voiceURI === v.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></div>
-      <div class="set-row"><div><b>Velocidad normal</b> <span class="muted small" id="rv">${s.rate}</span> <button class="btn sm" data-act="sayTest">▶︎ Probar</button></div>
+      <div class="set-row"><div><b>Velocidad normal</b> <span class="muted small" id="rv">${s.rate}</span></div>
         <input type="range" min="0.5" max="1.2" step="0.05" value="${s.rate}" data-set="rate" data-num="1"></div>
-      <div class="set-row"><div><b>Velocidad lenta 🐢</b> <span class="muted small" id="srv">${s.slowRate}</span> <button class="btn sm" data-act="sayTest" data-slow="1">▶︎ Probar</button></div>
+      <div class="set-row"><div><b>Velocidad lenta 🐢</b> <span class="muted small" id="srv">${s.slowRate}</span></div>
         <input type="range" min="0.3" max="0.8" step="0.05" value="${s.slowRate}" data-set="slowRate" data-num="1"></div>
       <div class="row wrap" style="margin-top:10px">
         <button class="btn sm" data-act="say" data-zh="老板，这个多少钱？">▶️ Probar voz</button>
@@ -1575,16 +1580,16 @@ function viewSettings() {
   document.getElementById('importFile').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
-    r.onload = () => { try { const d = JSON.parse(r.result); if (!d.settings) throw 0; localStorage.setItem(KEY, JSON.stringify(d)); S = load(); applyTheme(); toast('✅ Progreso importado'); route(); } catch (err) { toast('Archivo no válido'); } };
+    r.onload = () => { try { const d = JSON.parse(r.result); if (!d.settings) throw 0; Object.entries(d._extra || {}).forEach(([k, v]) => { if (EXTRA_KEYS.includes(k)) localStorage.setItem(k, JSON.stringify(v)); }); delete d._extra; localStorage.setItem(KEY, JSON.stringify(d)); toast('✅ Progreso importado'); setTimeout(() => location.reload(), 600); } catch (err) { toast('Archivo no válido'); } };
     r.readAsText(f);
   };
   if (TTS.ok && !zhv.length) setTimeout(() => { if (TTS.zhVoices().length && location.hash.includes('ajustes')) viewSettings(); }, 1200);
 }
 
 /* ================= Acciones (delegación de eventos) ================= */
+const EXTRA_KEYS = ['mandarinCanton.escribir', 'mandarinCanton.pizarra']; // progreso de Escribir y Pizarra
 const actions = {
   go: d => { if (location.hash === d.href) route(); else location.hash = d.href; },
-  sayTest: (d, el) => TTS.speak('你好！这个多少钱？', !!d.slow, el),
   toneStart: () => toneStart(),
   toneAns: d => toneAns(+d.i),
   toneNext: () => { routeState.tone.i++; showToneQ(); },
@@ -1652,8 +1657,8 @@ const actions = {
   },
   saveCard: (d, el) => {
     const i = S.saved.indexOf(d.zh);
-    if (i >= 0) { S.saved.splice(i, 1); el.classList.remove('on'); toast('Quitada de “Mis frases”'); }
-    else { S.saved.push(d.zh); el.classList.add('on'); toast('⭐ Guardada en tarjetas “Mis frases”'); }
+    if (i >= 0) { S.saved.splice(i, 1); el.classList.remove('on'); el.textContent = '☆'; toast('Quitada de “Mis frases”'); }
+    else { S.saved.push(d.zh); el.classList.add('on'); el.textContent = '★'; toast('⭐ Guardada en tarjetas “Mis frases”'); }
     save();
   },
   listenAns: d => answerListen(+d.i),
@@ -1687,10 +1692,12 @@ const actions = {
   setTheme: d => { S.settings.theme = d.t; save(); applyTheme(); viewSettings(); },
   setLang: d => { S.settings.lang = d.l; save(); viewSettings(); toast(`Traducciones en ${LANGS[d.l]}`); },
   export: () => {
-    const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+    const extra = {};
+    EXTRA_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v) extra[k] = JSON.parse(v); } catch (e) {} });
+    const blob = new Blob([JSON.stringify({ ...S, _extra: extra }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mandarin-canton-${todayStr()}.json`; a.click();
   },
-  reset: () => { if (confirm('¿Seguro que quieres borrar TODO tu progreso? No se puede deshacer.')) { S = defaults(); save(); applyTheme(); toast('Progreso borrado'); location.hash = '#/inicio'; route(); } }
+  reset: () => { if (confirm('¿Seguro que quieres borrar TODO tu progreso, tus clases y tus grabaciones? No se puede deshacer.')) { S = defaults(); EXTRA_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); try { indexedDB.deleteDatabase('mandarinCanton.audio'); } catch (e) {} save(); applyTheme(); location.hash = '#/inicio'; location.reload(); } }
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');

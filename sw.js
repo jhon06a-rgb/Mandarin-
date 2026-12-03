@@ -2,7 +2,7 @@
    - Archivos de la app: red primero, caché de respaldo (así siempre ves la última versión si hay internet).
    - hanzi-writer y los trazos de cada carácter (cdn.jsdelivr.net): caché primero; se descargan al instalar.
    - Fuentes de Google: se sirven de caché y se actualizan en segundo plano. */
-const APP = 'mandarin-canton-v4';
+const APP = 'mandarin-canton-v5';
 const CDN = 'mandarin-canton-cdn-v1';   // separado: no se borra al actualizar la app
 const FILES = ['./', 'index.html', 'css/styles.css', 'js/content.js', 'js/dialogos.js', 'js/clases.js', 'js/tonos.js', 'js/grabador.js', 'js/pizarra.js', 'js/escribir.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
@@ -56,11 +56,17 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
 
   if (url.origin === location.origin) {
-    e.respondWith(fetch(req).then(r => {
-      if (r.ok) { const copy = r.clone(); caches.open(APP).then(c => c.put(req, copy)); }
-      return r;
-    }).catch(() => caches.match(req, { ignoreSearch: true })
-      .then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
+    // Red primero, pero si la red tarda más de 3 s (mala señal en el mercado) se sirve la copia guardada.
+    e.respondWith((async () => {
+      const cached = await caches.match(req, { ignoreSearch: true });
+      const net = fetch(req).then(r => {
+        if (r.ok) { const copy = r.clone(); caches.open(APP).then(c => c.put(req, copy)); }
+        return r;
+      });
+      if (!cached) return net.catch(() => (req.mode === 'navigate' ? caches.match('index.html') : Response.error()));
+      net.catch(() => {});
+      return Promise.race([net.catch(() => cached), new Promise(res => setTimeout(() => res(cached), 3000))]);
+    })());
     return;
   }
 
